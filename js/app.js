@@ -1,0 +1,252 @@
+(function () {
+  const viewport = document.getElementById('viewport');
+  const stage = document.getElementById('stage');
+  const img = document.getElementById('map-img');
+  const hint = document.getElementById('hint');
+  const legendScroll = document.getElementById('legend-scroll');
+
+  let currentFloor = 1;
+  let scale = 1, minScale = 1, maxScale = 6;
+  let panX = 0, panY = 0;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function fitToStage() {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih) return;
+    minScale = Math.min(sw / iw, sh / ih);
+    scale = minScale;
+    panX = (sw - iw * scale) / 2;
+    panY = (sh - ih * scale) / 2;
+    applyTransform();
+  }
+
+  function applyTransform() {
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const w = iw * scale, h = ih * scale;
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    // Overscroll by half the stage size so a point near the image's edge can
+    // still be scrolled all the way to screen center (e.g. legend click-to-locate)
+    // instead of getting stuck against the image boundary.
+    const overscrollX = sw / 2, overscrollY = sh / 2;
+    if (w <= sw) { panX = (sw - w) / 2; } else { panX = clamp(panX, sw - w - overscrollX, overscrollX); }
+    if (h <= sh) { panY = (sh - h) / 2; } else { panY = clamp(panY, sh - h - overscrollY, overscrollY); }
+    viewport.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+  }
+
+  function setZoom(newScale, cx, cy) {
+    newScale = clamp(newScale, minScale, maxScale);
+    const ratio = newScale / scale;
+    panX = cx - (cx - panX) * ratio;
+    panY = cy - (cy - panY) * ratio;
+    scale = newScale;
+    applyTransform();
+  }
+
+  // --- Legend rendering ---
+  function renderLegend(floor) {
+    const data = FLOORS[floor];
+    let html = '<div class="legend-icons">';
+    data.icons.forEach(([glyph, label]) => {
+      html += `<div class="legend-icon-row"><span class="legend-icon-glyph">${glyph}</span><span>${label}</span></div>`;
+    });
+    html += '</div>';
+
+    data.sections.forEach(section => {
+      html += `<div class="legend-section">
+        <div class="legend-section-title" style="background:${section.color}">${section.title}</div>
+        <div class="legend-section-items">`;
+      if (section.rooms) {
+        html += `<div class="legend-rooms">${section.rooms}</div>`;
+      }
+      section.items.forEach(([num, label, fx, fy]) => {
+        html += `<div class="legend-item" data-floor="${floor}" data-x="${fx}" data-y="${fy}"><span class="num" style="background:${section.color}">${num}</span><span class="label">${label}</span></div>`;
+      });
+      html += `</div></div>`;
+    });
+
+    legendScroll.innerHTML = html;
+  }
+
+  // --- Floor switching, preserving zoom/pan ---
+  let hasLoadedOnce = false;
+
+  function captureViewState() {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih) return null;
+    return {
+      scaleRatio: scale / minScale,
+      fracX: (sw / 2 - panX) / scale / iw,
+      fracY: (sh / 2 - panY) / scale / ih
+    };
+  }
+
+  function restoreViewState(state) {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    minScale = Math.min(sw / iw, sh / ih);
+    scale = clamp(state.scaleRatio * minScale, minScale, maxScale);
+    panX = sw / 2 - state.fracX * iw * scale;
+    panY = sh / 2 - state.fracY * ih * scale;
+    applyTransform();
+  }
+
+  function loadFloor(n, afterLoad) {
+    const prevState = (hasLoadedOnce && !afterLoad) ? captureViewState() : null;
+    currentFloor = n;
+    img.src = FLOORS[n].image;
+    document.getElementById('btn-floor1').classList.toggle('active', n === 1);
+    document.getElementById('btn-floor2').classList.toggle('active', n === 2);
+    renderLegend(n);
+    img.onload = () => {
+      hasLoadedOnce = true;
+      if (afterLoad) { afterLoad(); }
+      else if (prevState) { restoreViewState(prevState); }
+      else { fitToStage(); }
+    };
+  }
+
+  document.getElementById('btn-floor1').addEventListener('click', () => loadFloor(1));
+  document.getElementById('btn-floor2').addEventListener('click', () => loadFloor(2));
+  window.addEventListener('resize', fitToStage);
+
+  // --- Legend item click: pan/zoom map to that marker ---
+  function pingAt(x, y) {
+    const el = document.createElement('div');
+    el.className = 'map-ping';
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    stage.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  function focusPoint(floor, fracX, fracY) {
+    const doFocus = () => {
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      minScale = Math.min(sw / iw, sh / ih);
+      scale = clamp(minScale * 3.2, minScale, maxScale);
+      panX = sw / 2 - fracX * iw * scale;
+      panY = sh / 2 - fracY * ih * scale;
+      applyTransform();
+      pingAt(sw / 2, sh / 2);
+    };
+    if (floor !== currentFloor) {
+      loadFloor(floor, doFocus);
+    } else {
+      doFocus();
+    }
+  }
+
+  legendScroll.addEventListener('click', (e) => {
+    const item = e.target.closest('.legend-item');
+    if (!item) return;
+    focusPoint(parseInt(item.dataset.floor, 10), parseFloat(item.dataset.x), parseFloat(item.dataset.y));
+  });
+
+  setTimeout(() => hint.classList.add('hidden'), 5000);
+
+  // --- Mouse drag ---
+  let dragging = false, lastX = 0, lastY = 0;
+  stage.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    panX += e.clientX - lastX; panY += e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    applyTransform();
+  });
+  window.addEventListener('mouseup', () => dragging = false);
+
+  // --- Wheel zoom ---
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    const delta = -e.deltaY * 0.0015;
+    setZoom(scale * (1 + delta), cx, cy);
+  }, { passive: false });
+
+  // --- Touch: pan + pinch ---
+  let touchState = null;
+  function dist(t0, t1) { return Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY); }
+  function mid(t0, t1, rect) {
+    return { x: (t0.clientX + t1.clientX) / 2 - rect.left, y: (t0.clientY + t1.clientY) / 2 - rect.top };
+  }
+  let lastTapTime = 0;
+
+  stage.addEventListener('touchstart', (e) => {
+    const rect = stage.getBoundingClientRect();
+    if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapTime < 300) { fitToStage(); }
+      lastTapTime = now;
+      touchState = { mode: 'pan', x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else if (e.touches.length === 2) {
+      touchState = {
+        mode: 'pinch',
+        startDist: dist(e.touches[0], e.touches[1]),
+        startScale: scale,
+        mid: mid(e.touches[0], e.touches[1], rect)
+      };
+    }
+  }, { passive: true });
+
+  stage.addEventListener('touchmove', (e) => {
+    if (!touchState) return;
+    e.preventDefault();
+    if (touchState.mode === 'pan' && e.touches.length === 1) {
+      const dx = e.touches[0].clientX - touchState.x;
+      const dy = e.touches[0].clientY - touchState.y;
+      panX += dx; panY += dy;
+      touchState.x = e.touches[0].clientX; touchState.y = e.touches[0].clientY;
+      applyTransform();
+    } else if (touchState.mode === 'pinch' && e.touches.length === 2) {
+      const d = dist(e.touches[0], e.touches[1]);
+      const newScale = touchState.startScale * (d / touchState.startDist);
+      setZoom(newScale, touchState.mid.x, touchState.mid.y);
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchend', () => { touchState = null; }, { passive: true });
+
+  // --- Zoom buttons ---
+  document.getElementById('zoom-in').addEventListener('click', () => {
+    setZoom(scale * 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
+  });
+  document.getElementById('zoom-out').addEventListener('click', () => {
+    setZoom(scale / 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
+  });
+  document.getElementById('zoom-reset').addEventListener('click', fitToStage);
+
+  // --- Sidebar collapse ---
+  const sidebar = document.getElementById('sidebar');
+  const sidebarToggle = document.getElementById('sidebar-toggle');
+  sidebarToggle.addEventListener('click', () => {
+    sidebar.classList.toggle('collapsed');
+    document.body.classList.toggle('sidebar-collapsed');
+    setTimeout(fitToStage, 260);
+  });
+
+  // --- Auto-cycle (for passive displays) ---
+  const autocycleBtn = document.getElementById('autocycle-toggle');
+  const autocycleLabel = document.getElementById('autocycle-label');
+  let autocycleOn = false;
+  let autocycleInterval = null;
+  const CYCLE_SECONDS = 15;
+
+  function setAutocycle(on) {
+    autocycleOn = on;
+    autocycleBtn.classList.toggle('on', on);
+    autocycleLabel.textContent = on ? `Auto-cycling every ${CYCLE_SECONDS}s` : 'Auto-cycle floors';
+    if (autocycleInterval) clearInterval(autocycleInterval);
+    if (on) {
+      autocycleInterval = setInterval(() => { loadFloor(currentFloor === 1 ? 2 : 1); }, CYCLE_SECONDS * 1000);
+    }
+  }
+  autocycleBtn.addEventListener('click', () => setAutocycle(!autocycleOn));
+
+  // --- init ---
+  loadFloor(1);
+})();

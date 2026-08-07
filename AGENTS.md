@@ -1,0 +1,95 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repo.
+
+## What this is
+
+A static, dependency-free HTML/CSS/JS campus map viewer (`index.html` +
+`css/styles.css` + `js/app.js` + `js/floors-data.js`). No build step, no
+package.json, no framework. Keep it that way unless the user explicitly asks
+for a build system — the whole point is that it can be opened directly in a
+browser or dropped on a kiosk with zero setup.
+
+## Layout
+
+```
+index.html          Markup only. Don't add inline <style> or <script> blocks here.
+css/styles.css       All CSS lives here.
+js/floors-data.js    The FLOORS data object (rooms, icons, marker coordinates). Loaded before app.js.
+js/app.js            All viewer logic: pan/zoom math, floor switching, legend rendering, touch/mouse handling.
+assets/              Web-sized images the page actually loads (floor1.jpg, floor2.jpg). Keep these small (~1-2MB each).
+source-maps/         Original full-resolution scans, kept for reference. Never referenced by index.html directly.
+```
+
+`js/floors-data.js` defines a global `const FLOORS`; `js/app.js` is an IIFE
+that reads it. Keep that separation — data changes (adding a room, fixing a
+label) shouldn't require touching viewer logic, and vice versa.
+
+## The `FLOORS` data shape
+
+```js
+const FLOORS = {
+  1: {
+    label: '1st Floor',
+    image: 'assets/floor1.jpg',
+    icons: [ ['C', 'Classrooms'], ... ],       // [glyph, label] pairs shown at top of sidebar
+    sections: [
+      { title: 'North Hall', color: '#c0392b', rooms: 'Rooms N100 - N110', items: [
+        [1, 'Rock Climbing Wall', 0.4447, 0.3541],  // [number, label, fracX, fracY]
+        ...
+      ]},
+      ...
+    ]
+  },
+  2: { ... }
+};
+```
+
+- `fracX`/`fracY` are the room marker's position as a fraction (0-1) of the
+  map image's pixel width/height. Clicking a legend item pans/zooms the map
+  to `(fracX * imageWidth, fracY * imageHeight)`.
+- `section.color` drives both the section header background and the number
+  badge color in the sidebar — keep it matched to the hall's color on the
+  physical map if you're adding a new hall/section.
+
+## Measuring marker coordinates
+
+If the map images get replaced (see README's "Updating the map images"),
+the `fracX`/`fracY` values may need re-measuring. The process used to build
+the current set:
+
+1. Crop a region of the source image around a cluster of markers with `ffmpeg`:
+   ```bash
+   ffmpeg -y -i source-maps/"LSC-Tomball First Floor.jpg" -vf "crop=<w>:<h>:<x>:<y>" -q:v 2 /tmp/check.jpg
+   ```
+2. Read the crop back (image tool / vision) and note each marker's pixel
+   position **within the crop**.
+3. Convert to full-image coordinates: `orig_x = crop_x_offset + local_x`,
+   same for y.
+4. Convert to fractions: `fracX = orig_x / full_image_width`, `fracY = orig_y / full_image_height`
+   (get the full image's pixel dimensions from the image tool's metadata,
+   or `ffprobe`).
+5. Cross-check a couple of values from two different overlapping crops
+   before trusting them — it catches offset arithmetic mistakes.
+
+Precision doesn't need to be pixel-perfect: `focusPoint()` in `js/app.js`
+zooms to ~3.2x the fit-to-screen scale and centers on the point, so being
+off by 1-2% of the image dimension is still visually fine.
+
+## Conventions
+
+- No inline styles in the JS-generated legend HTML except the two
+  intentional ones (`section.color` backgrounds) — everything else should be
+  a CSS class in `css/styles.css`.
+- Keep `assets/*.jpg` web-sized. If you regenerate them from `source-maps/`,
+  use `ffmpeg -vf "scale=2200:-1" -q:v 4` (or similar) rather than shipping
+  full-resolution scans — the originals are tens of MB each.
+- Don't crop/mask content out of the map images automatically unless the
+  user explicitly asks for it — a previous attempt at cropping the
+  legend/title text baked into the placeholder scans was reverted per user
+  request; they'd rather live with the placeholder's baked-in legend
+  temporarily than risk clipping real map content.
+- This is a kiosk/passive-display tool first. Test any interaction change
+  against both touch (pan/pinch) and mouse (drag/wheel) input paths in
+  `js/app.js` — they're handled by separate event listeners that must stay
+  in sync (e.g. both call `applyTransform()`/`setZoom()`).

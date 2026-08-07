@@ -1,0 +1,65 @@
+# XR Campus Map
+
+A single-page campus map viewer for LSC-Tomball. Built to run on a touchscreen
+kiosk or a passive display (TV/monitor with no interaction) — plain HTML/CSS/JS,
+no build step, no dependencies.
+
+## Running it
+
+Open `index.html` directly in a browser, or serve the folder over HTTP (needed
+if the browser blocks local `file://` requests for the images/scripts):
+
+```bash
+python3 -m http.server 8765
+```
+
+Then visit `http://localhost:8765/`.
+
+## Features
+
+- **Floor switching** — toggle between 1st/2nd floor via the sidebar buttons.
+- **Pan/zoom** — mouse drag + scroll wheel, or touch drag + pinch. Double-tap
+  (or the reset button) fits the map back to the screen.
+- **Side legend** — icon key and room directory, color-coded to match the
+  hall colors on the map. Swaps automatically when you change floors.
+- **Click-to-locate** — clicking a legend entry pans/zooms the map to that
+  room and drops a brief marker on it. Switches floors first if needed.
+- **Auto-cycle** — toggle (bottom-left) to auto-switch floors every 15s, for
+  unattended passive displays.
+- **Collapsible sidebar** — the ☰ button hides the legend to maximize map
+  space on smaller screens.
+
+## Folder structure
+
+```
+index.html          Page markup only
+css/styles.css       All styling
+js/floors-data.js    Room directory + legend data + marker coordinates (edit this to change room listings)
+js/app.js            Map viewer logic (pan/zoom/floor-switching/legend rendering)
+assets/              Web-sized map images actually used by the page (floor1.jpg, floor2.jpg)
+source-maps/         Original full-resolution source scans (not used directly by the page)
+```
+
+## Updating the map images
+
+The page always loads `assets/floor1.jpg` and `assets/floor2.jpg`. To swap in
+a new/better map:
+
+1. Drop the new image in as `assets/floor1.jpg` or `assets/floor2.jpg`
+   (same filename, overwrite the old one). Keep it web-sized (a few MB, not
+   a 90MB scan) — resize first if needed, e.g.:
+   ```bash
+   ffmpeg -i "new-floor1-scan.jpg" -vf "scale=2200:-1" -q:v 4 assets/floor1.jpg
+   ```
+2. Reload the page. No code changes are required for the image swap itself.
+3. **Check the legend click-to-locate positions.** The `fracX`/`fracY`
+   values in `js/floors-data.js` were measured by hand against the current
+   images. If the new map has a different crop or layout, those marker dots
+   will drift off target and need re-measuring. See `AGENTS.md` for the
+   measuring process.
+
+## Editing the room directory
+
+Everything shown in the sidebar legend — icons, hall colors, and the room
+list — lives in `js/floors-data.js`. Add/remove/rename an entry there and
+the sidebar updates automatically; no HTML/CSS changes needed.
