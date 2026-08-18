@@ -4,6 +4,8 @@
   const img = document.getElementById('map-img');
   const hint = document.getElementById('hint');
   const legendScroll = document.getElementById('legend-scroll');
+  const sidebarFooter = document.getElementById('sidebar-footer');
+  const yahMarker = document.getElementById('you-are-here-marker');
 
   let currentFloor = 1;
   let scale = 1, minScale = 1, maxScale = 6;
@@ -33,6 +35,7 @@
     if (w <= sw) { panX = (sw - w) / 2; } else { panX = clamp(panX, sw - w - overscrollX, overscrollX); }
     if (h <= sh) { panY = (sh - h) / 2; } else { panY = clamp(panY, sh - h - overscrollY, overscrollY); }
     viewport.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    updateYouAreHereMarker();
   }
 
   function setZoom(newScale, cx, cy) {
@@ -148,9 +151,97 @@
 
   setTimeout(() => hint.classList.add('hidden'), 5000);
 
+  // --- "You Are Here" marker ---
+  // Stored in localStorage, which is scoped per browser/device -- so each
+  // physical kiosk screen remembers its own location independently, with no
+  // server or accounts needed. Setting it on one display never affects another.
+  const YAH_KEY = 'xrCampusMap.youAreHere';
+  let youAreHere = null;   // { floor, fx, fy } or null
+  let placingMode = false;
+
+  function loadYouAreHere() {
+    try {
+      const raw = localStorage.getItem(YAH_KEY);
+      youAreHere = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      youAreHere = null;
+    }
+  }
+
+  function saveYouAreHere(floor, fx, fy) {
+    youAreHere = { floor, fx, fy };
+    try { localStorage.setItem(YAH_KEY, JSON.stringify(youAreHere)); } catch (e) {}
+    updateYouAreHereMarker();
+    renderSidebarFooter();
+  }
+
+  function clearYouAreHere() {
+    youAreHere = null;
+    try { localStorage.removeItem(YAH_KEY); } catch (e) {}
+    updateYouAreHereMarker();
+    renderSidebarFooter();
+  }
+
+  function updateYouAreHereMarker() {
+    if (!youAreHere || youAreHere.floor !== currentFloor) {
+      yahMarker.classList.add('hidden');
+      return;
+    }
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih) return;
+    // Positioned in screen space (not inside the scaled #viewport) so the
+    // marker's own size never goes through a CSS scale transform -- that's
+    // what was making the label blurry when zoomed in. Only its position
+    // needs recomputing as the map pans/zooms.
+    yahMarker.style.left = (panX + youAreHere.fx * iw * scale) + 'px';
+    yahMarker.style.top = (panY + youAreHere.fy * ih * scale) + 'px';
+    yahMarker.classList.remove('hidden');
+  }
+
+  function setPlacingMode(on) {
+    placingMode = on;
+    stage.classList.toggle('placing', on);
+    renderSidebarFooter();
+  }
+
+  function renderSidebarFooter() {
+    if (placingMode) {
+      sidebarFooter.innerHTML = `<button class="yah-btn placing" id="yah-toggle-btn">Tap the map to set this display's location&hellip;</button>`;
+    } else if (youAreHere) {
+      sidebarFooter.innerHTML = `
+        <div class="yah-status-row"><span class="dot"></span><span>You Are Here: ${FLOORS[youAreHere.floor].label}</span></div>
+        <div class="yah-actions">
+          <button class="yah-btn" id="yah-toggle-btn">Change</button>
+          <button class="yah-btn clear" id="yah-clear-btn">Clear</button>
+        </div>`;
+    } else {
+      sidebarFooter.innerHTML = `<button class="yah-btn" id="yah-toggle-btn">Set "You Are Here"</button>`;
+    }
+    document.getElementById('yah-toggle-btn').addEventListener('click', () => setPlacingMode(!placingMode));
+    const clearBtn = document.getElementById('yah-clear-btn');
+    if (clearBtn) clearBtn.addEventListener('click', clearYouAreHere);
+  }
+
+  stage.addEventListener('click', (e) => {
+    if (!placingMode) return;
+    const rect = stage.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const fracX = (cx - panX) / scale / iw;
+    const fracY = (cy - panY) / scale / ih;
+    saveYouAreHere(currentFloor, fracX, fracY);
+    setPlacingMode(false);
+  });
+
+  loadYouAreHere();
+  renderSidebarFooter();
+
   // --- Mouse drag ---
   let dragging = false, lastX = 0, lastY = 0;
-  stage.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  stage.addEventListener('mousedown', (e) => {
+    if (placingMode) return;
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+  });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
     panX += e.clientX - lastX; panY += e.clientY - lastY;
@@ -177,6 +268,7 @@
   let lastTapTime = 0;
 
   stage.addEventListener('touchstart', (e) => {
+    if (placingMode) return;
     const rect = stage.getBoundingClientRect();
     if (e.touches.length === 1) {
       const now = Date.now();

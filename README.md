@@ -28,6 +28,12 @@ Then visit `http://localhost:8765/`.
   unattended passive displays.
 - **Collapsible sidebar** — the ☰ button hides the legend to maximize map
   space on smaller screens.
+- **"You Are Here" marker** — set a persistent pin from the sidebar footer
+  ("Set 'You Are Here'" → tap the map). It's saved in the browser's
+  `localStorage`, which is per-device/per-browser, so each physical kiosk
+  screen keeps its own independent location — setting it on the library
+  display never affects the one in the Commons. Persists across reloads;
+  use "Change" or "Clear" in the sidebar footer to update it.
 
 ## Folder structure
 
@@ -63,3 +69,16 @@ a new/better map:
 Everything shown in the sidebar legend — icons, hall colors, and the room
 list — lives in `js/floors-data.js`. Add/remove/rename an entry there and
 the sidebar updates automatically; no HTML/CSS changes needed.
+
+## Setting up a new kiosk display
+
+Each display's "You Are Here" pin is stored locally in that browser and
+won't show up on any other screen. On a fresh kiosk:
+
+1. Open the page fullscreen (kiosk mode).
+2. In the sidebar footer, click **Set "You Are Here"**.
+3. Tap the exact spot on the map where that screen is physically located.
+
+That's it — the pin is now saved to that device only. If the browser's
+storage is cleared (e.g. private/incognito mode, or wiping site data),
+the pin will need to be set again.

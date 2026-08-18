@@ -76,6 +76,22 @@ Precision doesn't need to be pixel-perfect: `focusPoint()` in `js/app.js`
 zooms to ~3.2x the fit-to-screen scale and centers on the point, so being
 off by 1-2% of the image dimension is still visually fine.
 
+## Per-device state ("You Are Here")
+
+The "You Are Here" pin (`js/app.js`, search `YAH_KEY`) is stored in
+`localStorage` under key `xrCampusMap.youAreHere` as `{ floor, fx, fy }`.
+This is intentional: `localStorage` is scoped per-browser/per-device, which
+is exactly what makes it work correctly as a kiosk feature — each physical
+screen sets and keeps its own location independently, with no server, no
+accounts, and no risk of one display's pin leaking into another's. If you
+ever need this to sync across devices (e.g. a central admin view of all
+kiosk locations), that's a real architecture change (needs a backend) —
+don't try to fake it with `localStorage` tricks.
+
+Same pattern (per-device `localStorage`, no backend) is the right default
+for any future per-display settings (e.g. a saved default floor, display
+brightness/theme preference) unless the user asks for centralized control.
+
 ## Conventions
 
 - No inline styles in the JS-generated legend HTML except the two
