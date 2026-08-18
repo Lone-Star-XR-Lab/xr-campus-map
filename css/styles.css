@@ -53,28 +53,14 @@ html, body {
   box-shadow: 0 0 60px rgba(0,0,0,0.6);
 }
 
-#map-title {
-  position: fixed;
-  top: 16px;
-  left: 20px;
-  z-index: 20;
-  font-size: 1.1rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-shadow: 0 2px 8px rgba(0,0,0,0.6);
-  pointer-events: none;
-}
-#map-title small {
-  display: block;
-  font-weight: 400;
-  font-size: 0.75rem;
-  color: var(--text-dim);
-}
-
+/* #hint, #controls and #autocycle-toggle live inside #stage (position:absolute,
+   not fixed) so they're anchored to the map area itself -- they automatically
+   end up on the correct side no matter which side the sidebar is on or
+   whether it's open/collapsed, with no left/right math to keep in sync. */
 #hint {
-  position: fixed;
+  position: absolute;
   bottom: 90px;
-  left: calc(50% - var(--sidebar-w) / 2);
+  left: 50%;
   transform: translateX(-50%);
   background: rgba(19,28,46,0.9);
   padding: 8px 16px;
@@ -90,7 +76,7 @@ html, body {
 #hint.hidden { opacity: 0; }
 
 #controls {
-  position: fixed;
+  position: absolute;
   bottom: 20px;
   left: 20px;
   display: flex;
@@ -116,7 +102,7 @@ html, body {
 .ctrl-btn:active { background: var(--accent-active); }
 
 #autocycle-toggle {
-  position: fixed;
+  position: absolute;
   bottom: 20px;
   left: 92px;
   z-index: 20;
@@ -147,13 +133,13 @@ html, body {
   width: var(--sidebar-w);
   height: 100%;
   background: var(--panel);
-  border-left: 1px solid rgba(255,255,255,0.06);
+  border-right: 1px solid rgba(255,255,255,0.06);
   display: flex;
   flex-direction: column;
-  transition: margin-right 0.25s ease;
+  transition: margin-left 0.25s ease;
 }
 #sidebar.collapsed {
-  margin-right: calc(var(--sidebar-w) * -1);
+  margin-left: calc(var(--sidebar-w) * -1);
 }
 
 #sidebar-header {
@@ -200,6 +186,7 @@ html, body {
 #legend-scroll {
   flex: 1 1 auto;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 6px 18px 24px;
 }
 #legend-scroll::-webkit-scrollbar { width: 8px; }
@@ -463,21 +450,25 @@ body.sidebar-collapsed #sidebar-toggle {
 
   /* Sidebar becomes a slide-in overlay instead of squeezing the map --
      the map stage always keeps the full viewport since the sidebar is
-     taken out of the flex flow here. */
+     taken out of the flex flow here. Slides in from the left to match
+     its desktop position. */
   #sidebar {
     position: fixed;
     top: 0;
-    right: 0;
+    left: 0;
     width: var(--sidebar-w);
     z-index: 26;
-    box-shadow: -8px 0 32px rgba(0,0,0,0.5);
+    box-shadow: 8px 0 32px rgba(0,0,0,0.5);
     transform: translateX(0);
     transition: transform 0.25s ease;
-    margin-right: 0;
+    margin-left: 0;
+    will-change: transform;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
   #sidebar.collapsed {
-    transform: translateX(100%);
-    margin-right: 0;
+    transform: translateX(-100%);
+    margin-left: 0;
   }
 
   #sidebar-backdrop {
@@ -489,6 +480,7 @@ body.sidebar-collapsed #sidebar-toggle {
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.25s ease;
+    will-change: opacity;
   }
   #sidebar-backdrop.visible {
     opacity: 1;
@@ -496,15 +488,17 @@ body.sidebar-collapsed #sidebar-toggle {
   }
 
   #hint {
-    left: 50%;
     bottom: 84px;
     font-size: 0.75rem;
     padding: 7px 14px;
   }
 
+  /* The sidebar now overlays from the left on mobile, so these move to the
+     right edge of the map to stay reachable while the legend is open. */
   #controls {
     bottom: max(16px, env(safe-area-inset-bottom));
-    left: 16px;
+    left: auto;
+    right: 16px;
     gap: 8px;
   }
   .ctrl-btn {
@@ -520,7 +514,8 @@ body.sidebar-collapsed #sidebar-toggle {
   }
 
   #autocycle-toggle {
-    left: 72px;
+    left: auto;
+    right: 72px;
     bottom: max(16px, env(safe-area-inset-bottom));
     padding: 8px 14px 8px 12px;
     font-size: 0.78rem;

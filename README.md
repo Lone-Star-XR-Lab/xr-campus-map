@@ -22,23 +22,23 @@ Then visit `http://localhost:8765/`.
 - **Floor switching** — toggle between 1st/2nd floor via the sidebar buttons.
 - **Pan/zoom** — mouse drag + scroll wheel, or touch drag + pinch. Double-tap
   (or the reset button) fits the map back to the screen.
-- **Side legend** — icon key and room directory, color-coded to match the
-  hall colors on the map. Swaps automatically when you change floors.
+- **Side legend** — icon key and room directory on the left, color-coded to
+  match the hall colors on the map. Swaps automatically when you change
+  floors.
 - **Click-to-locate** — clicking a legend entry pans/zooms the map to that
   room and drops a brief marker on it. Switches floors first if needed.
-- **Auto-cycle** — toggle (bottom-left) to auto-switch floors every 15s, for
-  unattended passive displays.
+- **Auto-cycle** — toggle (bottom-right of the map) to auto-switch floors
+  every 15s, for unattended passive displays.
 - **Collapsible sidebar** — the ☰ button hides the legend to maximize map
   space on smaller screens.
-- **"You Are Here" marker** — set a persistent pin from the sidebar footer
-  ("Set 'You Are Here'" → tap the map). It's saved in the browser's
+- **"You Are Here" marker** — a persistent pin saved in the browser's
   `localStorage`, which is per-device/per-browser, so each physical kiosk
   screen keeps its own independent location — setting it on the library
-  display never affects the one in the Commons. Persists across reloads;
-  use "Change" or "Clear" in the sidebar footer to update it.
+  display never affects the one in the Commons. The control that sets it is
+  hidden by default; see "Setting up a new kiosk display" below.
 - **Mobile-friendly** — on a phone/narrow screen the sidebar becomes a
-  slide-in drawer instead of squeezing the map, and starts closed so the
-  map is what you see first.
+  slide-in drawer (from the left) instead of squeezing the map, and starts
+  closed so the map is what you see first.
 - **QR code** — a "scan to open on your phone" code in the bottom-right of
   the map (kiosk/desktop view only) encodes the page's own URL, so a student
   standing at the display can pull up the same live map on their phone. See
@@ -83,15 +83,23 @@ the sidebar updates automatically; no HTML/CSS changes needed.
 ## Setting up a new kiosk display
 
 Each display's "You Are Here" pin is stored locally in that browser and
-won't show up on any other screen. On a fresh kiosk:
+won't show up on any other screen. The control that sets it is hidden from
+regular students by default — there's no password, it's just tucked away so
+it isn't something people idly tap. On a fresh kiosk:
 
 1. Open the page fullscreen (kiosk mode).
-2. In the sidebar footer, click **Set "You Are Here"**.
-3. Tap the exact spot on the map where that screen is physically located.
+2. Tap the "LSC-Tomball Campus Map" title at the top of the sidebar **5
+   times** within a few seconds. This reveals the "You Are Here" controls
+   in the sidebar footer. (Tap it 5 times again to hide it once you're done.)
+3. Click **Set "You Are Here"**, then tap the exact spot on the map where
+   that screen is physically located.
 
-That's it — the pin is now saved to that device only. If the browser's
-storage is cleared (e.g. private/incognito mode, or wiping site data),
-the pin will need to be set again.
+That's it — the pin is now saved to that device only, and stays visible on
+the map for regular use even after the admin controls are hidden again. If
+the browser's storage is cleared (e.g. private/incognito mode, or wiping
+site data), the pin will need to be set again. The admin controls
+themselves reset to hidden on every page reload, so you'll need the 5-tap
+gesture again if you reload the kiosk page to make a change.
 
 ## Hosting it so the QR code actually works
 

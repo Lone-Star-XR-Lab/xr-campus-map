@@ -159,6 +159,33 @@
   let youAreHere = null;   // { floor, fx, fy } or null
   let placingMode = false;
 
+  // The "Set You Are Here" control is meant for whoever sets up the kiosk,
+  // not for students browsing the map -- it's hidden by default and only
+  // revealed by tapping the sidebar title 5 times in a row (like an "unlock
+  // developer options" gesture). This is obscurity, not security: there's no
+  // password, it just keeps the button out of casual view. Resets to hidden
+  // on every page load.
+  let adminMode = false;
+  let adminTapTimestamps = [];
+  const ADMIN_TAP_COUNT = 5;
+  const ADMIN_TAP_WINDOW_MS = 3000;
+
+  function setAdminMode(on) {
+    adminMode = on;
+    if (!on && placingMode) { setPlacingMode(false); }
+    renderSidebarFooter();
+  }
+
+  document.getElementById('sidebar-title').addEventListener('click', () => {
+    const now = Date.now();
+    adminTapTimestamps.push(now);
+    adminTapTimestamps = adminTapTimestamps.filter((t) => now - t <= ADMIN_TAP_WINDOW_MS);
+    if (adminTapTimestamps.length >= ADMIN_TAP_COUNT) {
+      adminTapTimestamps = [];
+      setAdminMode(!adminMode);
+    }
+  });
+
   function loadYouAreHere() {
     try {
       const raw = localStorage.getItem(YAH_KEY);
@@ -205,6 +232,12 @@
   }
 
   function renderSidebarFooter() {
+    if (!adminMode) {
+      sidebarFooter.innerHTML = '';
+      sidebarFooter.style.display = 'none';
+      return;
+    }
+    sidebarFooter.style.display = '';
     if (placingMode) {
       sidebarFooter.innerHTML = `<button class="yah-btn placing" id="yah-toggle-btn">Tap the map to set this display's location&hellip;</button>`;
     } else if (youAreHere) {
@@ -322,7 +355,12 @@
     sidebar.classList.toggle('collapsed', collapsed);
     document.body.classList.toggle('sidebar-collapsed', collapsed);
     sidebarBackdrop.classList.toggle('visible', !collapsed && isMobileLayout());
-    setTimeout(fitToStage, 260);
+    // On mobile the sidebar is an overlay (position:fixed) that doesn't
+    // affect the stage's size at all, so re-fitting the map here would just
+    // reset whatever zoom/pan the user was on every time they open or close
+    // the legend. Only desktop's flex-based collapse actually resizes the
+    // stage and needs a re-fit.
+    if (!isMobileLayout()) { setTimeout(fitToStage, 260); }
   }
 
   sidebarToggle.addEventListener('click', () => {

@@ -95,6 +95,17 @@ Same pattern (per-device `localStorage`, no backend) is the right default
 for any future per-display settings (e.g. a saved default floor, display
 brightness/theme preference) unless the user asks for centralized control.
 
+The controls that *set* the pin (not the pin itself) are gated behind an
+`adminMode` flag (`js/app.js`, search `adminMode`), revealed by tapping
+`#sidebar-title` 5 times within 3 seconds. This is obscurity, not
+authentication — there's no password, `adminMode` lives only in a JS
+variable that resets to `false` on every page load, and nothing prevents a
+curious user from reading the source and finding the gesture. It exists
+only to keep the button out of casual view for students browsing the map,
+not to secure it. Don't upgrade this to real auth unless the user asks —
+that's a different, heavier feature (needs a real login and probably a
+backend, since anything client-side-only is inherently bypassable).
+
 ## Vendored third-party code
 
 `js/vendor/qrcode.js` is the unmodified `qrcode-generator` library by
@@ -131,3 +142,21 @@ encodes `window.location.href` as an SVG via `qr.createSvgTag(...)`.
   against both touch (pan/pinch) and mouse (drag/wheel) input paths in
   `js/app.js` — they're handled by separate event listeners that must stay
   in sync (e.g. both call `applyTransform()`/`setZoom()`).
+- The map's floating chrome (`#hint`, `#controls`, `#autocycle-toggle`,
+  `#qr-widget`, `#you-are-here-marker`) are `position: absolute` children
+  of `#stage`, not `position: fixed` children of `<body>`. That's
+  deliberate: being inside `#stage` means they're automatically confined to
+  the actual map area and never need left/right math to account for which
+  side the sidebar is on or whether it's open — the browser's normal layout
+  does that for free. Only `#sidebar`, `#sidebar-backdrop`, and
+  `#sidebar-toggle` are `position: fixed` (they need to sit above/outside
+  the stage). Don't move things back to `position: fixed` on `<body>`
+  without a real reason — it reintroduces exactly the kind of viewport-wide
+  positioning math this structure was built to avoid.
+- `#sidebar` is the first child of `#app` (left side) with `#stage` after
+  it. If it ever needs to move back to the right, flip: `border-right` →
+  `border-left` on `#sidebar`, `margin-left` → `margin-right` on
+  `#sidebar.collapsed`, and the mobile media query's `left/right` values on
+  `#sidebar`, its `translateX` direction, and the `#controls`/
+  `#autocycle-toggle` mobile overrides (they're flipped to the right *only*
+  on mobile, to stay reachable while a left-side drawer is open).

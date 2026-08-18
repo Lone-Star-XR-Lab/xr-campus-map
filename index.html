@@ -9,6 +9,18 @@
 <body>
 
 <div id="app">
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <h1 id="sidebar-title">LSC-Tomball<small>Campus Map</small></h1>
+      <div id="floor-switch">
+        <button id="btn-floor1" class="active" data-floor="1">1st Floor</button>
+        <button id="btn-floor2" data-floor="2">2nd Floor</button>
+      </div>
+    </div>
+    <div id="legend-scroll"></div>
+    <div id="sidebar-footer"></div>
+  </div>
+
   <div id="stage">
     <div id="viewport">
       <img id="map-img" src="assets/floor1.jpg" alt="Campus map" draggable="false">
@@ -22,36 +34,24 @@
       <div id="qr-code-img"></div>
       <div class="qr-label">Scan to open on your phone</div>
     </div>
-  </div>
 
-  <div id="sidebar">
-    <div id="sidebar-header">
-      <h1>LSC-Tomball<small>Campus Map</small></h1>
-      <div id="floor-switch">
-        <button id="btn-floor1" class="active" data-floor="1">1st Floor</button>
-        <button id="btn-floor2" data-floor="2">2nd Floor</button>
-      </div>
+    <div id="hint">Drag to pan &middot; Pinch or scroll to zoom &middot; Double-tap to reset</div>
+
+    <div id="controls">
+      <button class="ctrl-btn" id="zoom-in" aria-label="Zoom in">+</button>
+      <button class="ctrl-btn" id="zoom-out" aria-label="Zoom out">&minus;</button>
+      <button class="ctrl-btn" id="zoom-reset" aria-label="Reset view">&#8634;</button>
     </div>
-    <div id="legend-scroll"></div>
-    <div id="sidebar-footer"></div>
+
+    <div id="autocycle-toggle">
+      <span class="dot"></span>
+      <span id="autocycle-label">Auto-cycle floors</span>
+    </div>
   </div>
 </div>
 
 <div id="sidebar-backdrop"></div>
 <button id="sidebar-toggle" aria-label="Toggle legend">&#9776;</button>
-
-<div id="hint">Drag to pan &middot; Pinch or scroll to zoom &middot; Double-tap to reset</div>
-
-<div id="controls">
-  <button class="ctrl-btn" id="zoom-in" aria-label="Zoom in">+</button>
-  <button class="ctrl-btn" id="zoom-out" aria-label="Zoom out">&minus;</button>
-  <button class="ctrl-btn" id="zoom-reset" aria-label="Reset view">&#8634;</button>
-</div>
-
-<div id="autocycle-toggle">
-  <span class="dot"></span>
-  <span id="autocycle-label">Auto-cycle floors</span>
-</div>
 
 <script src="js/vendor/qrcode.js"></script>
 <script src="js/floors-data.js"></script>
