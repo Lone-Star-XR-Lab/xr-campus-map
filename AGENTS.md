@@ -4,11 +4,13 @@ Guidance for AI coding agents working in this repo.
 
 ## What this is
 
-A static, dependency-free HTML/CSS/JS campus map viewer (`index.html` +
-`css/styles.css` + `js/app.js` + `js/floors-data.js`). No build step, no
-package.json, no framework. Keep it that way unless the user explicitly asks
-for a build system — the whole point is that it can be opened directly in a
-browser or dropped on a kiosk with zero setup.
+A static HTML/CSS/JS campus map viewer (`index.html` + `css/styles.css` +
+`js/app.js` + `js/floors-data.js`). No build step, no package.json, no
+framework, no npm dependencies. The one exception is `js/vendor/qrcode.js`,
+a vendored (copy-pasted, not npm-installed) third-party library — see
+"Vendored third-party code" below. Keep the no-build-step property intact
+unless the user explicitly asks for a build system — the whole point is that
+it can be opened directly in a browser or dropped on a kiosk with zero setup.
 
 ## Layout
 
@@ -16,7 +18,8 @@ browser or dropped on a kiosk with zero setup.
 index.html          Markup only. Don't add inline <style> or <script> blocks here.
 css/styles.css       All CSS lives here.
 js/floors-data.js    The FLOORS data object (rooms, icons, marker coordinates). Loaded before app.js.
-js/app.js            All viewer logic: pan/zoom math, floor switching, legend rendering, touch/mouse handling.
+js/app.js            All viewer logic: pan/zoom math, floor switching, legend rendering, touch/mouse handling, QR code.
+js/vendor/qrcode.js  Vendored third-party QR generator. Don't hand-edit -- see "Vendored third-party code".
 assets/              Web-sized images the page actually loads (floor1.jpg, floor2.jpg). Keep these small (~1-2MB each).
 source-maps/         Original full-resolution scans, kept for reference. Never referenced by index.html directly.
 ```
@@ -91,6 +94,25 @@ don't try to fake it with `localStorage` tricks.
 Same pattern (per-device `localStorage`, no backend) is the right default
 for any future per-display settings (e.g. a saved default floor, display
 brightness/theme preference) unless the user asks for centralized control.
+
+## Vendored third-party code
+
+`js/vendor/qrcode.js` is the unmodified `qrcode-generator` library by
+Kazuhiko Arase (MIT licensed), pulled in as a plain file rather than an npm
+package, consistent with the no-build-step constraint. It powers the "scan
+to open on your phone" QR widget (`renderQrCode()` in `js/app.js`), which
+encodes `window.location.href` as an SVG via `qr.createSvgTag(...)`.
+
+- Don't hand-edit `js/vendor/qrcode.js`. If it needs to change, re-fetch the
+  upstream file and replace it wholesale, or fork it under a new filename
+  with a comment explaining the deviation.
+- Don't add more vendored libraries casually -- this repo's value is that a
+  single non-technical person can open `index.html` and understand the
+  whole stack. Only vendor something if writing it from scratch is
+  genuinely impractical (as with QR encoding); prefer plain CSS/JS otherwise.
+- The QR code intentionally encodes the *current page URL*, not a
+  hardcoded one -- it's correct automatically no matter where the site
+  ends up hosted. Don't hardcode a URL here.
 
 ## Conventions
 

@@ -315,11 +315,23 @@
   // --- Sidebar collapse ---
   const sidebar = document.getElementById('sidebar');
   const sidebarToggle = document.getElementById('sidebar-toggle');
-  sidebarToggle.addEventListener('click', () => {
-    sidebar.classList.toggle('collapsed');
-    document.body.classList.toggle('sidebar-collapsed');
+  const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+  const isMobileLayout = () => window.matchMedia('(max-width: 860px), (max-height: 500px)').matches;
+
+  function setSidebarCollapsed(collapsed) {
+    sidebar.classList.toggle('collapsed', collapsed);
+    document.body.classList.toggle('sidebar-collapsed', collapsed);
+    sidebarBackdrop.classList.toggle('visible', !collapsed && isMobileLayout());
     setTimeout(fitToStage, 260);
+  }
+
+  sidebarToggle.addEventListener('click', () => {
+    setSidebarCollapsed(!sidebar.classList.contains('collapsed'));
   });
+  sidebarBackdrop.addEventListener('click', () => setSidebarCollapsed(true));
+
+  // On phones, start with the legend hidden so the map is what you see first.
+  if (isMobileLayout()) { setSidebarCollapsed(true); }
 
   // --- Auto-cycle (for passive displays) ---
   const autocycleBtn = document.getElementById('autocycle-toggle');
@@ -338,6 +350,30 @@
     }
   }
   autocycleBtn.addEventListener('click', () => setAutocycle(!autocycleOn));
+
+  // --- QR code: scan to open this same page on your phone ---
+  // Encodes the page's current URL, so this only works once the site is
+  // hosted somewhere reachable from a phone (GitHub Pages, a campus web
+  // server, etc.) -- a local file:// path or a dev-only localhost URL will
+  // render a QR code, but scanning it won't do anything useful.
+  function renderQrCode() {
+    const el = document.getElementById('qr-code-img');
+    if (!el || typeof qrcode !== 'function') return;
+    try {
+      const qr = qrcode(0, 'H');
+      qr.addData(window.location.href);
+      qr.make();
+      el.innerHTML = qr.createSvgTag({
+        cellSize: 4,
+        margin: 4,
+        scalable: true,
+        alt: 'QR code that opens this campus map on your phone'
+      });
+    } catch (e) {
+      console.warn('QR code generation failed:', e);
+    }
+  }
+  renderQrCode();
 
   // --- init ---
   loadFloor(1);

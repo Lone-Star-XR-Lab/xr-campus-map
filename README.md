@@ -2,7 +2,9 @@
 
 A single-page campus map viewer for LSC-Tomball. Built to run on a touchscreen
 kiosk or a passive display (TV/monitor with no interaction) — plain HTML/CSS/JS,
-no build step, no dependencies.
+no build step, no package manager. The one exception is a small vendored QR
+code library (`js/vendor/qrcode.js`), included directly as a plain file rather
+than an npm dependency.
 
 ## Running it
 
@@ -34,6 +36,13 @@ Then visit `http://localhost:8765/`.
   screen keeps its own independent location — setting it on the library
   display never affects the one in the Commons. Persists across reloads;
   use "Change" or "Clear" in the sidebar footer to update it.
+- **Mobile-friendly** — on a phone/narrow screen the sidebar becomes a
+  slide-in drawer instead of squeezing the map, and starts closed so the
+  map is what you see first.
+- **QR code** — a "scan to open on your phone" code in the bottom-right of
+  the map (kiosk/desktop view only) encodes the page's own URL, so a student
+  standing at the display can pull up the same live map on their phone. See
+  "Hosting it so the QR code actually works" below.
 
 ## Folder structure
 
@@ -41,7 +50,8 @@ Then visit `http://localhost:8765/`.
 index.html          Page markup only
 css/styles.css       All styling
 js/floors-data.js    Room directory + legend data + marker coordinates (edit this to change room listings)
-js/app.js            Map viewer logic (pan/zoom/floor-switching/legend rendering)
+js/app.js            Map viewer logic (pan/zoom/floor-switching/legend rendering/QR code)
+js/vendor/qrcode.js  Vendored third-party QR code generator (MIT licensed, unmodified). Not our code -- don't hand-edit it.
 assets/              Web-sized map images actually used by the page (floor1.jpg, floor2.jpg)
 source-maps/         Original full-resolution source scans (not used directly by the page)
 ```
@@ -82,3 +92,19 @@ won't show up on any other screen. On a fresh kiosk:
 That's it — the pin is now saved to that device only. If the browser's
 storage is cleared (e.g. private/incognito mode, or wiping site data),
 the pin will need to be set again.
+
+## Hosting it so the QR code actually works
+
+The QR code in the bottom-right of the map encodes whatever URL is
+currently loaded in the browser (`window.location.href`) — it doesn't know
+anything about deployment, it just points at itself. That means:
+
+- Running it locally via `python3 -m http.server` or opening `index.html`
+  as a `file://` path will render a QR code, but it'll point at
+  `localhost`/a local file path that a student's phone can't reach —
+  scanning it won't do anything useful.
+- For the QR code to work for students, the kiosk needs to load the page
+  from somewhere reachable off that device — e.g. hosted on GitHub Pages,
+  a campus web server, or any HTTPS URL the campus Wi-Fi/cellular network
+  can resolve. Once it's loaded from that real URL, the QR code
+  automatically encodes the right thing — no config needed.

@@ -297,6 +297,39 @@ html, body {
   50% { box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 12px rgba(245,180,0,0); }
 }
 
+/* ---------- QR code (scan to open on your phone) ---------- */
+#qr-widget {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  z-index: 18;
+  background: #fff;
+  padding: 10px 10px 8px;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 132px;
+}
+#qr-code-img {
+  width: 112px;
+  height: 112px;
+}
+#qr-code-img svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.qr-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #1a1a1a;
+  text-align: center;
+  line-height: 1.25;
+}
+
 .legend-icons {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -414,4 +447,103 @@ html, body {
 }
 body.sidebar-collapsed #sidebar-toggle {
   right: 16px;
+}
+
+#sidebar-backdrop {
+  display: none;
+}
+
+/* ===========================================================
+   Mobile / narrow-viewport layout
+   Covers portrait phones (narrow width) and landscape phones
+   (short height, e.g. a phone rotated sideways).
+   =========================================================== */
+@media (max-width: 860px), (max-height: 500px) {
+  :root { --sidebar-w: min(86vw, 340px); }
+
+  /* Sidebar becomes a slide-in overlay instead of squeezing the map --
+     the map stage always keeps the full viewport since the sidebar is
+     taken out of the flex flow here. */
+  #sidebar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: var(--sidebar-w);
+    z-index: 26;
+    box-shadow: -8px 0 32px rgba(0,0,0,0.5);
+    transform: translateX(0);
+    transition: transform 0.25s ease;
+    margin-right: 0;
+  }
+  #sidebar.collapsed {
+    transform: translateX(100%);
+    margin-right: 0;
+  }
+
+  #sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    background: rgba(0,0,0,0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+  #sidebar-backdrop.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  #hint {
+    left: 50%;
+    bottom: 84px;
+    font-size: 0.75rem;
+    padding: 7px 14px;
+  }
+
+  #controls {
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: 16px;
+    gap: 8px;
+  }
+  .ctrl-btn {
+    width: 46px;
+    height: 46px;
+    font-size: 1.25rem;
+  }
+
+  /* Scanning a QR code to open the page you're already on is pointless --
+     this is a kiosk-display feature, so hide it once we're in phone/tablet layout. */
+  #qr-widget {
+    display: none;
+  }
+
+  #autocycle-toggle {
+    left: 72px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    padding: 8px 14px 8px 12px;
+    font-size: 0.78rem;
+  }
+
+  #sidebar-toggle {
+    top: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+  }
+
+  #sidebar-header, #legend-scroll, #sidebar-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* Very narrow phones: shrink the auto-cycle label further so it doesn't crowd the zoom controls */
+@media (max-width: 380px) {
+  #autocycle-toggle .label-text,
+  #autocycle-label {
+    max-width: 34vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
