@@ -57,8 +57,14 @@
     html += '</div>';
 
     data.sections.forEach(section => {
+      const xs = section.items.map((i) => i[2]);
+      const ys = section.items.map((i) => i[3]);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const sx = Math.max(Math.max(...xs) - Math.min(...xs), 0.02);
+      const sy = Math.max(Math.max(...ys) - Math.min(...ys), 0.02);
       html += `<div class="legend-section">
-        <div class="legend-section-title" style="background:${section.color}">${section.title}</div>
+        <div class="legend-section-title" style="background:${section.color}" data-floor="${floor}" data-cx="${cx}" data-cy="${cy}" data-sx="${sx}" data-sy="${sy}">${section.title}</div>
         <div class="legend-section-items">`;
       if (section.rooms) {
         html += `<div class="legend-rooms">${section.rooms}</div>`;
@@ -125,8 +131,18 @@
     setTimeout(() => el.remove(), 3200);
   }
 
+  // Switches floor first (if needed) then runs `doFocus` once the new
+  // image has loaded; runs immediately if already on the right floor.
+  function runOnFloor(floor, doFocus) {
+    if (floor !== currentFloor) {
+      loadFloor(floor, doFocus);
+    } else {
+      doFocus();
+    }
+  }
+
   function focusPoint(floor, fracX, fracY) {
-    const doFocus = () => {
+    runOnFloor(floor, () => {
       const sw = stage.clientWidth, sh = stage.clientHeight;
       const iw = img.naturalWidth, ih = img.naturalHeight;
       minScale = Math.min(sw / iw, sh / ih);
@@ -135,15 +151,39 @@
       panY = sh / 2 - fracY * ih * scale;
       applyTransform();
       pingAt(sw / 2, sh / 2);
-    };
-    if (floor !== currentFloor) {
-      loadFloor(floor, doFocus);
-    } else {
-      doFocus();
-    }
+    });
+  }
+
+  // Zooms to fit a whole hall (its rooms' bounding box) rather than a single
+  // room -- used by clicking a legend section title.
+  function focusRegion(floor, centerX, centerY, spanX, spanY) {
+    runOnFloor(floor, () => {
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      const iw = img.naturalWidth, ih = img.naturalHeight;
+      minScale = Math.min(sw / iw, sh / ih);
+      const REGION_PADDING = 1.6; // breathing room around the hall's bounding box
+      const fitScaleX = sw / (spanX * iw * REGION_PADDING);
+      const fitScaleY = sh / (spanY * ih * REGION_PADDING);
+      scale = clamp(Math.min(fitScaleX, fitScaleY), minScale, maxScale);
+      panX = sw / 2 - centerX * iw * scale;
+      panY = sh / 2 - centerY * ih * scale;
+      applyTransform();
+      pingAt(sw / 2, sh / 2);
+    });
   }
 
   legendScroll.addEventListener('click', (e) => {
+    const sectionTitle = e.target.closest('.legend-section-title');
+    if (sectionTitle) {
+      focusRegion(
+        parseInt(sectionTitle.dataset.floor, 10),
+        parseFloat(sectionTitle.dataset.cx),
+        parseFloat(sectionTitle.dataset.cy),
+        parseFloat(sectionTitle.dataset.sx),
+        parseFloat(sectionTitle.dataset.sy)
+      );
+      return;
+    }
     const item = e.target.closest('.legend-item');
     if (!item) return;
     focusPoint(parseInt(item.dataset.floor, 10), parseFloat(item.dataset.x), parseFloat(item.dataset.y));
@@ -255,15 +295,72 @@
     if (clearBtn) clearBtn.addEventListener('click', clearYouAreHere);
   }
 
+  // --- Tap a number on the map -> jump to and highlight it in the legend ---
+  // The numbers are baked into the map image (not real DOM hotspots), so we
+  // find the closest legend entry to the tap point using the same fracX/fracY
+  // coordinates the legend-click-to-locate feature already relies on, and
+  // only accept it if the tap landed within a reasonable screen distance of
+  // that marker (so missing the map entirely, or tapping empty space between
+  // buildings, doesn't highlight something arbitrary).
+  const MAP_TAP_TOLERANCE_PX = 36;
+
+  function findNearestLegendItem(fracX, fracY) {
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    let best = null, bestDist = Infinity;
+    legendScroll.querySelectorAll('.legend-item').forEach((el) => {
+      const ix = parseFloat(el.dataset.x), iy = parseFloat(el.dataset.y);
+      const dx = (ix - fracX) * iw, dy = (iy - fracY) * ih;
+      const screenDist = Math.hypot(dx, dy) * scale;
+      if (screenDist < bestDist) { bestDist = screenDist; best = el; }
+    });
+    return best ? { el: best, dist: bestDist } : null;
+  }
+
+  function highlightLegendItem(el) {
+    const wasCollapsed = sidebar.classList.contains('collapsed');
+    if (wasCollapsed) { setSidebarCollapsed(false); }
+    setTimeout(() => {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('legend-item-flash');
+      void el.offsetWidth; // restart the animation if it's already mid-flash
+      el.classList.add('legend-item-flash');
+      setTimeout(() => el.classList.remove('legend-item-flash'), 3800);
+    }, wasCollapsed ? 300 : 0);
+  }
+
+  let mouseDownPos = null;
+
   stage.addEventListener('click', (e) => {
-    if (!placingMode) return;
     const rect = stage.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
     const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih) return;
     const fracX = (cx - panX) / scale / iw;
     const fracY = (cy - panY) / scale / ih;
-    saveYouAreHere(currentFloor, fracX, fracY);
-    setPlacingMode(false);
+
+    if (placingMode) {
+      saveYouAreHere(currentFloor, fracX, fracY);
+      setPlacingMode(false);
+      return;
+    }
+
+    // Ignore clicks that were actually the tail end of a mouse drag --
+    // native 'click' still fires after a drag unless the pointer moved to a
+    // different element, so we track the movement ourselves. Cleared after
+    // every check so a stale mouse position can't leak into a later touch
+    // tap's click event on hybrid touch+mouse devices.
+    if (mouseDownPos) {
+      const moved = Math.hypot(e.clientX - mouseDownPos.x, e.clientY - mouseDownPos.y);
+      mouseDownPos = null;
+      if (moved > 6) return;
+    }
+    if (fracX < 0 || fracX > 1 || fracY < 0 || fracY > 1) return;
+
+    const match = findNearestLegendItem(fracX, fracY);
+    if (match && match.dist <= MAP_TAP_TOLERANCE_PX) {
+      pingAt(cx, cy);
+      highlightLegendItem(match.el);
+    }
   });
 
   loadYouAreHere();
@@ -272,6 +369,7 @@
   // --- Mouse drag ---
   let dragging = false, lastX = 0, lastY = 0;
   stage.addEventListener('mousedown', (e) => {
+    mouseDownPos = { x: e.clientX, y: e.clientY };
     if (placingMode) return;
     dragging = true; lastX = e.clientX; lastY = e.clientY;
   });
@@ -412,6 +510,26 @@
     }
   }
   renderQrCode();
+
+  // --- Idle reset: snap back to the default fit-to-screen view after a
+  // period of no interaction, so a kiosk left zoomed/panned by one person
+  // resets itself for the next. Doesn't touch which floor is showing (that's
+  // a separate, more disruptive change) or the sidebar's open/closed state.
+  const IDLE_RESET_MS = 90 * 1000;
+  let idleTimer = null;
+
+  function scheduleIdleReset() {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (placingMode) { setPlacingMode(false); }
+      fitToStage();
+    }, IDLE_RESET_MS);
+  }
+
+  ['mousedown', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'click', 'keydown'].forEach((evt) => {
+    document.addEventListener(evt, scheduleIdleReset, { passive: true });
+  });
+  scheduleIdleReset();
 
   // --- init ---
   loadFloor(1);

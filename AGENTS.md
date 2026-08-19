@@ -79,6 +79,14 @@ Precision doesn't need to be pixel-perfect: `focusPoint()` in `js/app.js`
 zooms to ~3.2x the fit-to-screen scale and centers on the point, so being
 off by 1-2% of the image dimension is still visually fine.
 
+The same `fracX`/`fracY` values also power the reverse direction: tapping a
+number on the map (`findNearestLegendItem()` in `js/app.js`) finds the
+closest legend entry and only accepts it within `MAP_TAP_TOLERANCE_PX`
+(36 screen px, zoom-independent since it's compared after converting the
+fraction distance to screen space via the current `scale`). If markers ever
+feel hard to tap accurately after a coordinate re-measure, that constant is
+the first thing to tune -- not a sign the coordinates themselves are wrong.
+
 ## Per-device state ("You Are Here")
 
 The "You Are Here" pin (`js/app.js`, search `YAH_KEY`) is stored in

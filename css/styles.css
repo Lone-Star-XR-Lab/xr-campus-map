@@ -357,7 +357,11 @@ html, body {
   font-size: 0.85rem;
   color: #fff;
   letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: filter 0.15s;
 }
+.legend-section-title:hover { filter: brightness(1.15); }
+.legend-section-title:active { filter: brightness(0.9); }
 .legend-section-items {
   padding: 8px 14px 12px;
 }
@@ -376,6 +380,21 @@ html, body {
 }
 .legend-item:hover { background: rgba(255,255,255,0.06); }
 .legend-item:active { background: rgba(255,255,255,0.12); }
+.legend-item.legend-item-flash {
+  animation: legend-item-flash 3.8s ease-out;
+  border-radius: 8px;
+  position: relative;
+  z-index: 5;
+  transform-origin: center left;
+}
+.legend-item.legend-item-flash .label { color: #fff; font-weight: 700; }
+.legend-item.legend-item-flash .num { background: #fff; color: #ff3b3b; }
+@keyframes legend-item-flash {
+  0% { background: #ff3b3b; box-shadow: 0 0 0 4px rgba(255,59,59,0.85), 0 6px 20px rgba(0,0,0,0.55); transform: scale(1.16); }
+  40% { background: #ff3b3b; box-shadow: 0 0 0 4px rgba(255,59,59,0.85), 0 6px 20px rgba(0,0,0,0.55); transform: scale(1.16); }
+  75% { background: rgba(255,59,59,0.45); box-shadow: 0 0 0 2px rgba(255,59,59,0.5); transform: scale(1.05); }
+  100% { background: transparent; box-shadow: 0 0 0 0 rgba(255,59,59,0); transform: scale(1); }
+}
 .legend-item .num {
   flex: 0 0 auto;
   min-width: 20px;
@@ -399,21 +418,22 @@ html, body {
 
 .map-ping {
   position: absolute;
-  width: 28px;
-  height: 28px;
-  margin-left: -14px;
-  margin-top: -14px;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  margin-top: -16px;
   border-radius: 50%;
-  background: rgba(47,111,237,0.9);
-  border: 2px solid #fff;
+  background: #ff3b3b;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.5);
   pointer-events: none;
   z-index: 15;
   animation: ping-pulse 1.6s ease-out 2;
 }
 @keyframes ping-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(47,111,237,0.55); }
-  70% { box-shadow: 0 0 0 26px rgba(47,111,237,0); }
-  100% { box-shadow: 0 0 0 0 rgba(47,111,237,0); }
+  0% { box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 0 rgba(255,59,59,0.65); }
+  70% { box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 28px rgba(255,59,59,0); }
+  100% { box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 0 rgba(255,59,59,0); }
 }
 
 #sidebar-toggle {

@@ -27,8 +27,16 @@ Then visit `http://localhost:8765/`.
   floors.
 - **Click-to-locate** — clicking a legend entry pans/zooms the map to that
   room and drops a brief marker on it. Switches floors first if needed.
+  Works in reverse too: tapping a numbered room directly on the map scrolls
+  to and briefly flashes the matching legend entry.
+- **Click a hall name to see the whole hall** — clicking a colored section
+  header (e.g. "SOUTH HALL") zooms to fit that entire hall on screen,
+  instead of one room.
 - **Auto-cycle** — toggle (bottom-right of the map) to auto-switch floors
   every 15s, for unattended passive displays.
+- **Idle reset** — if left untouched for 90s, the map snaps back to the
+  default fit-to-screen zoom/pan, so a kiosk left zoomed in by one person
+  resets itself for the next. Doesn't change which floor is showing.
 - **Collapsible sidebar** — the ☰ button hides the legend to maximize map
   space on smaller screens.
 - **"You Are Here" marker** — a persistent pin saved in the browser's
