@@ -108,6 +108,12 @@ ever need this to sync across devices (e.g. a central admin view of all
 kiosk locations), that's a real architecture change (needs a backend) —
 don't try to fake it with `localStorage` tricks.
 
+A kiosk's QR code hands its pin to a phone through the link:
+`?here=<floor>_<fracX>_<fracY>` (`linkWithPin()` / `pinFromLink()`). A pin from
+a link wins over a saved one and is never written to `localStorage`, so each
+scan shows only the kiosk that was scanned. Printed codes depend on this
+format and on the map's crop: changing either breaks or shifts them.
+
 Same pattern (per-device `localStorage`, no backend) is the right default
 for any future per-display settings (e.g. a saved default floor, display
 brightness/theme preference) unless the user asks for centralized control.
@@ -157,7 +163,7 @@ pans, picks rooms, or drops the "You Are Here" pin.
 Kazuhiko Arase (MIT licensed), pulled in as a plain file rather than an npm
 package, consistent with the no-build-step constraint. It powers the "scan
 to open on your phone" QR widget (`renderQrCode()` in `js/app.js`), which
-encodes `window.location.href` as an SVG via `qr.createSvgTag(...)`.
+encodes `window.location.href` (plus the `here` pin, if set) as an SVG via `qr.createSvgTag(...)`.
 
 - Don't hand-edit `js/vendor/qrcode.js`. If it needs to change, re-fetch the
   upstream file and replace it wholesale, or fork it under a new filename

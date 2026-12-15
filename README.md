@@ -61,7 +61,9 @@ Then visit `http://localhost:8765/`. (On Windows the command is usually
   code are hidden, since they only make sense on a kiosk.
 - **QR code** — a "scan to open on your phone" code in the bottom-right of
   the map (kiosk/desktop view only) encodes the page's own URL, so a student
-  standing at the display can pull up the same live map on their phone. See
+  standing at the display can pull up the same live map on their phone. If
+  that display has a "You Are Here" pin, the code includes it, so the phone
+  opens on the right floor showing where the student is standing. See
   "Hosting it so the QR code actually works" below.
 
 ## Folder structure
@@ -118,6 +120,10 @@ it isn't something people idly tap. On a fresh kiosk:
 3. Click **Set "You Are Here"**, then tap the exact spot on the map where
    that screen is physically located.
 
+The QR code on that screen updates right away to include the new location, so
+each kiosk's code shows its own spot. If you move a kiosk, set its pin again.
+If you print a code, reprint it whenever its location changes.
+
 That's it — the pin is now saved to that device only, and stays visible on
 the map for regular use even after the admin controls are hidden again. If
 the browser's storage is cleared (e.g. private/incognito mode, or wiping
@@ -165,6 +171,7 @@ least one iPhone (Safari) and one Android phone (Chrome) and confirm:
       page shouldn't zoom in when the keyboard opens, and picking a result
       should put the keyboard away.
 - [ ] Rotating the phone while zoomed in keeps your place.
+- [ ] Scanning each kiosk's QR code shows "You Are Here" at that kiosk.
 - [ ] Scanning the kiosk's QR code opens the map on cellular data, not just
       campus Wi-Fi.
 

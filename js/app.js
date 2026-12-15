@@ -444,7 +444,37 @@
     }
   });
 
+  // A kiosk's QR code carries its pin in the link, e.g. "?here=1_0.444_0.349"
+  // (floor_fracX_fracY), so a phone that scans it shows where that kiosk is.
+  const HERE_PARAM = 'here';
+
+  function pinFromLink() {
+    const value = new URLSearchParams(window.location.search).get(HERE_PARAM);
+    const match = /^(\d+)_([\d.]+)_([\d.]+)$/.exec(value || '');
+    if (!match) return null;
+    const floor = Number(match[1]), fx = Number(match[2]), fy = Number(match[3]);
+    const valid = Object.hasOwn(FLOORS, floor) && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1;
+    return valid ? { floor, fx, fy } : null;
+  }
+
+  function linkWithPin(pin) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete(HERE_PARAM);
+    if (pin) { url.searchParams.set(HERE_PARAM, `${pin.floor}_${pin.fx.toFixed(3)}_${pin.fy.toFixed(3)}`); }
+    return url.href;
+  }
+
+  // Once this device's pin is set or cleared by hand, a pin left over in the
+  // address bar would override that choice on the next reload, so drop it.
+  function forgetLinkPin() {
+    try { history.replaceState(null, '', linkWithPin(null)); } catch (e) {}
+  }
+
   function loadYouAreHere() {
+    // Deliberately not saved: scanning a different kiosk's code later, or
+    // opening the plain link, should never show an old location.
+    youAreHere = pinFromLink();
+    if (youAreHere) return;
     try {
       const raw = localStorage.getItem(YAH_KEY);
       youAreHere = raw ? JSON.parse(raw) : null;
@@ -456,6 +486,8 @@
   function saveYouAreHere(floor, fx, fy) {
     youAreHere = { floor, fx, fy };
     try { localStorage.setItem(YAH_KEY, JSON.stringify(youAreHere)); } catch (e) {}
+    forgetLinkPin();
+    renderQrCode();
     updateYouAreHereMarker();
     renderSidebarFooter();
   }
@@ -463,6 +495,8 @@
   function clearYouAreHere() {
     youAreHere = null;
     try { localStorage.removeItem(YAH_KEY); } catch (e) {}
+    forgetLinkPin();
+    renderQrCode();
     updateYouAreHereMarker();
     renderSidebarFooter();
   }
@@ -563,6 +597,7 @@
     const fracY = (cy - panY) / scale / ih;
 
     if (placingMode) {
+      if (fracX < 0 || fracX > 1 || fracY < 0 || fracY > 1) return; // missed the map; keep waiting
       saveYouAreHere(currentFloor, fracX, fracY);
       setPlacingMode(false);
       return;
@@ -769,7 +804,7 @@
   autocycleBtn.addEventListener('click', () => setAutocycle(!autocycleOn));
 
   // --- QR code: scan to open this same page on your phone ---
-  // Encodes the page's current URL, so this only works once the site is
+  // Encodes the page's current URL plus this display's "You Are Here" pin, so this only works once the site is
   // hosted somewhere reachable from a phone (GitHub Pages, a campus web
   // server, etc.) -- a local file:// path or a dev-only localhost URL will
   // render a QR code, but scanning it won't do anything useful.
@@ -777,8 +812,10 @@
     const el = document.getElementById('qr-code-img');
     if (!el || typeof qrcode !== 'function') return;
     try {
-      const qr = qrcode(0, 'H');
-      qr.addData(window.location.href);
+      // 'M' error correction keeps the squares large enough to scan from a
+      // few feet away now that the link is longer.
+      const qr = qrcode(0, 'M');
+      qr.addData(linkWithPin(youAreHere));
       qr.make();
       el.innerHTML = qr.createSvgTag({
         cellSize: 4,
@@ -818,6 +855,21 @@
   });
   scheduleIdleReset();
 
+  // Someone who just scanned a kiosk's code: start on that floor, zoomed in
+  // enough to recognize what's around them.
+  const LINK_PIN_ZOOM = 2.5;
+
+  function showLinkPin(pin) {
+    fitToStage();
+    if (!isMobileLayout()) return;
+    scale = clamp(minScale * LINK_PIN_ZOOM, minScale, maxScale);
+    panX = stage.clientWidth / 2 - pin.fx * img.naturalWidth * scale;
+    panY = stage.clientHeight / 2 - pin.fy * img.naturalHeight * scale;
+    applyTransform();
+  }
+
   // --- init ---
-  loadFloor(1);
+  const linkPin = pinFromLink();
+  if (linkPin) { loadFloor(linkPin.floor, () => showLinkPin(linkPin)); }
+  else { loadFloor(1); }
 })();
