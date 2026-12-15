@@ -140,6 +140,25 @@ Once a change is pushed, students can see it within a few minutes, so run
 through the phone checklist at the end of this file. To take the site down,
 go to the repo's **Settings → Pages** on GitHub and unpublish it.
 
+## Making QR codes for printed signs
+
+You can put a sign anywhere (an entrance, an elevator) with a code that shows
+students that exact spot. Use your own computer, **not a kiosk**, since this
+changes the pin on whatever device you use:
+
+1. Open the live site (the address above) and tap the "LSC-Tomball" title 5
+   times quickly.
+2. Pick the floor, click **Set "You Are Here"**, then click where the sign
+   will hang.
+3. Click **Download QR code**. The file is named after the nearest room or
+   place, e.g. `campus-map-qr-1st-floor-near-cashier-c120.png`.
+4. For the next sign, click **Change** and repeat. Click **Clear** when done.
+
+Print codes at least 1.5 inches wide, black on white, keep the white border,
+and scan each one before hanging it. Printed codes stop working if the site's
+address changes, and will point to the wrong spot if a sign is moved or the
+map images are replaced with a different crop.
+
 ## Hosting it so the QR code actually works
 
 The QR code in the bottom-right of the map encodes whatever URL is

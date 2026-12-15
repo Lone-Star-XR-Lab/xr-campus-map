@@ -542,6 +542,13 @@
     } else {
       sidebarFooter.innerHTML = `<button class="yah-btn" id="yah-toggle-btn">Set "You Are Here"</button>`;
     }
+    if (!placingMode) {
+      sidebarFooter.insertAdjacentHTML('beforeend', isLocalCopy()
+        ? '<div class="yah-note">To download a QR code, open the live website. A code made here would only work on this computer.</div>'
+        : '<button class="yah-btn" id="qr-download-btn">Download QR code</button>');
+      const downloadBtn = document.getElementById('qr-download-btn');
+      if (downloadBtn) downloadBtn.addEventListener('click', downloadQrCode);
+    }
     document.getElementById('yah-toggle-btn').addEventListener('click', () => setPlacingMode(!placingMode));
     const clearBtn = document.getElementById('yah-clear-btn');
     if (clearBtn) clearBtn.addEventListener('click', clearYouAreHere);
@@ -808,15 +815,20 @@
   // hosted somewhere reachable from a phone (GitHub Pages, a campus web
   // server, etc.) -- a local file:// path or a dev-only localhost URL will
   // render a QR code, but scanning it won't do anything useful.
+  function makeQr(errorCorrection) {
+    const qr = qrcode(0, errorCorrection);
+    qr.addData(linkWithPin(youAreHere));
+    qr.make();
+    return qr;
+  }
+
   function renderQrCode() {
     const el = document.getElementById('qr-code-img');
     if (!el || typeof qrcode !== 'function') return;
     try {
       // 'M' error correction keeps the squares large enough to scan from a
       // few feet away now that the link is longer.
-      const qr = qrcode(0, 'M');
-      qr.addData(linkWithPin(youAreHere));
-      qr.make();
+      const qr = makeQr('M');
       el.innerHTML = qr.createSvgTag({
         cellSize: 4,
         margin: 4,
@@ -828,6 +840,52 @@
     }
   }
   renderQrCode();
+
+  // --- Download the QR code as a large image, for printed signs ---
+  // A code for one of these addresses can't be opened from anyone's phone.
+  function isLocalCopy() {
+    return window.location.protocol === 'file:' ||
+      ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  }
+
+  // e.g. "campus-map-qr-1st-floor-near-cashier-c120.png", so a folder of codes
+  // for different signs can be told apart.
+  function qrFileName() {
+    if (!youAreHere) return 'campus-map-qr.png';
+    const { floor, fx, fy } = youAreHere;
+    const distance = (item) => Math.hypot((item[2] - fx) * img.naturalWidth, (item[3] - fy) * img.naturalHeight);
+    const nearest = FLOORS[floor].sections.flatMap((s) => s.items)
+      .reduce((a, b) => (distance(b) < distance(a) ? b : a));
+    return `campus-map-qr-${searchWords(`${FLOORS[floor].label} near ${nearest[1]}`).join('-')}.png`;
+  }
+
+  function downloadQrCode() {
+    // 'Q' survives more scuffs and glare than the on-screen code needs to.
+    const qr = makeQr('Q');
+    const count = qr.getModuleCount();
+    const QUIET_ZONE = 4; // blank border scanners need, in squares
+    const cell = Math.ceil(1600 / (count + QUIET_ZONE * 2)); // whole pixels keep edges sharp
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = cell * (count + QUIET_ZONE * 2);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000';
+    for (let row = 0; row < count; row++) {
+      for (let col = 0; col < count; col++) {
+        if (qr.isDark(row, col)) { ctx.fillRect((col + QUIET_ZONE) * cell, (row + QUIET_ZONE) * cell, cell, cell); }
+      }
+    }
+    canvas.toBlob((blob) => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = qrFileName();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }, 'image/png');
+  }
 
   // --- Idle reset: snap back to the default fit-to-screen view after a
   // period of no interaction, so a kiosk left zoomed/panned by one person

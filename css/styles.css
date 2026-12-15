@@ -281,6 +281,8 @@ button { font-family: inherit; touch-action: manipulation; }
   cursor: pointer;
   transition: background 0.15s;
 }
+#qr-download-btn, .yah-note { margin-top: 8px; }
+.yah-note { font-size: 0.8rem; line-height: 1.4; color: var(--text-dim); }
 .yah-btn:hover { background: #1e2c48; }
 .yah-btn.placing {
   background: #f5b400;
