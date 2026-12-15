@@ -48,9 +48,17 @@ const FLOORS = {
 };
 ```
 
+- An item can have a fifth value, `[left, top, right, bottom]` (0-1 fractions):
+  the area of its name label on the map, which also counts as a tap on it.
+  "Campus Places" uses this, with `★` in place of a number.
+- `section.rooms` is displayed *and* parsed by search (`hallHasRoom()`) to
+  match unlisted classroom numbers to a hall. Keep the `Rooms X100 - X199` form.
+- `SEARCH_ALIASES`, next to `FLOORS`, maps words people type to words in the data.
 - `fracX`/`fracY` are the room marker's position as a fraction (0-1) of the
   map image's pixel width/height. Clicking a legend item pans/zooms the map
   to `(fracX * imageWidth, fracY * imageHeight)`.
+- `darkText: true` on a section switches its header and badges to dark text.
+  Set it when `color` is too light for white text to be readable (South Hall).
 - `section.color` drives both the section header background and the number
   badge color in the sidebar — keep it matched to the hall's color on the
   physical map if you're adding a new hall/section.
@@ -63,7 +71,7 @@ the current set:
 
 1. Crop a region of the source image around a cluster of markers with `ffmpeg`:
    ```bash
-   ffmpeg -y -i source-maps/"LSC-Tomball First Floor.jpg" -vf "crop=<w>:<h>:<x>:<y>" -q:v 2 /tmp/check.jpg
+   ffmpeg -y -i assets/floor1.jpg -vf "crop=<w>:<h>:<x>:<y>" -q:v 2 /tmp/check.jpg
    ```
 2. Read the crop back (image tool / vision) and note each marker's pixel
    position **within the crop**.
@@ -76,7 +84,8 @@ the current set:
    before trusting them — it catches offset arithmetic mistakes.
 
 Precision doesn't need to be pixel-perfect: `focusPoint()` in `js/app.js`
-zooms to ~3.2x the fit-to-screen scale and centers on the point, so being
+zooms to ~3.2x the fit-to-screen scale (or `MIN_FOCUS_SCALE`, whichever is
+larger, so numbers stay readable on phones) and centers on the point, so being
 off by 1-2% of the image dimension is still visually fine.
 
 The same `fracX`/`fracY` values also power the reverse direction: tapping a
@@ -114,6 +123,34 @@ not to secure it. Don't upgrade this to real auth unless the user asks —
 that's a different, heavier feature (needs a real login and probably a
 backend, since anything client-side-only is inherently bypassable).
 
+## Search
+
+`renderSearch()` in `js/app.js` shows results in `#search-results` and hides
+`#legend-scroll` while there's a query. Legend rows and results share
+`entryAttrs()` / `activateEntry()`, so both behave the same when picked.
+Anything that needs a legend row visible must call `clearSearch()` first, as
+`highlightLegendItem()` does. Keep `#search-input` at 16px or larger and
+selectable: iOS Safari zooms the page on smaller inputs, and the body's
+`user-select: none` would otherwise block typing there.
+
+## Phone layout vs. kiosk layout
+
+`isMobileLayout()` in `js/app.js` and the main media query in
+`css/styles.css` use the same condition -- change them together. Behavior
+that intentionally differs in the phone layout:
+
+- The legend is a drawer that covers the map, so picking an entry closes it
+  and `showRoomCard()` names the room over the map. Tapping a number on the
+  map also shows the card rather than opening the drawer.
+- `#stage-floor-switch` duplicates the sidebar's floor buttons on the map.
+  Both sets share the `.floor-btn` class; `loadFloor()` keeps them in sync.
+- Auto-cycle, the QR widget and the idle reset are kiosk-only.
+
+Anything interactive placed inside `#stage` bubbles its events to the map's
+own handlers. Those call `isMapChrome()` to ignore it, so new floating UI must
+be a `<button>` or be added to that selector -- otherwise tapping it also
+pans, picks rooms, or drops the "You Are Here" pin.
+
 ## Vendored third-party code
 
 `js/vendor/qrcode.js` is the unmodified `qrcode-generator` library by
@@ -139,8 +176,10 @@ encodes `window.location.href` as an SVG via `qr.createSvgTag(...)`.
   intentional ones (`section.color` backgrounds) — everything else should be
   a CSS class in `css/styles.css`.
 - Keep `assets/*.jpg` web-sized. If you regenerate them from `source-maps/`,
-  use `ffmpeg -vf "scale=2200:-1" -q:v 4` (or similar) rather than shipping
-  full-resolution scans — the originals are tens of MB each.
+  use `ffmpeg -vf "scale=2550:-1" -q:v 4` (or similar) rather than shipping
+  full-resolution scans — the older originals are tens of MB each. The current
+  images come from the `LSC-T Campus Map 2026` PNGs; both floors should have
+  the same pixel dimensions so switching floors keeps the view lined up.
 - Don't crop/mask content out of the map images automatically unless the
   user explicitly asks for it — a previous attempt at cropping the
   legend/title text baked into the placeholder scans was reverted per user
@@ -151,7 +190,8 @@ encodes `window.location.href` as an SVG via `qr.createSvgTag(...)`.
   `js/app.js` — they're handled by separate event listeners that must stay
   in sync (e.g. both call `applyTransform()`/`setZoom()`).
 - The map's floating chrome (`#hint`, `#controls`, `#autocycle-toggle`,
-  `#qr-widget`, `#you-are-here-marker`) are `position: absolute` children
+  `#qr-widget`, `#you-are-here-marker`, `#stage-floor-switch`, `#room-card`,
+  `#map-error`) are `position: absolute` children
   of `#stage`, not `position: fixed` children of `<body>`. That's
   deliberate: being inside `#stage` means they're automatically confined to
   the actual map area and never need left/right math to account for which
@@ -165,6 +205,6 @@ encodes `window.location.href` as an SVG via `qr.createSvgTag(...)`.
   it. If it ever needs to move back to the right, flip: `border-right` →
   `border-left` on `#sidebar`, `margin-left` → `margin-right` on
   `#sidebar.collapsed`, and the mobile media query's `left/right` values on
-  `#sidebar`, its `translateX` direction, and the `#controls`/
-  `#autocycle-toggle` mobile overrides (they're flipped to the right *only*
-  on mobile, to stay reachable while a left-side drawer is open).
+  `#sidebar`, its `translateX` direction, and the `#controls` mobile override
+  (flipped to the right *only* on mobile, where the hint and room card take
+  the bottom-left).

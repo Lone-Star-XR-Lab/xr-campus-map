@@ -8,8 +8,21 @@
   const yahMarker = document.getElementById('you-are-here-marker');
 
   let currentFloor = 1;
-  let scale = 1, minScale = 1, maxScale = 6;
+  let scale = 1, minScale = 1, maxScale = 2.5;
   let panX = 0, panY = 0;
+  let viewW = 0, viewH = 0;   // stage size the current pan/zoom was computed for
+  let mapReady = false;       // false while a floor image is loading or failed to load
+
+  const isMobileLayout = () => window.matchMedia('(max-width: 860px), (max-height: 500px)').matches;
+
+  // Buttons and cards float inside #stage, so their events bubble to the map's
+  // own handlers. Those handlers use this to ignore anything not aimed at the map.
+  const isMapChrome = (target) => !!target.closest('button, #qr-widget, #room-card');
+
+  function updateScaleLimits() {
+    minScale = Math.min(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight);
+    maxScale = Math.max(2.5, minScale * 4);
+  }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -17,7 +30,7 @@
     const sw = stage.clientWidth, sh = stage.clientHeight;
     const iw = img.naturalWidth, ih = img.naturalHeight;
     if (!iw || !ih) return;
-    minScale = Math.min(sw / iw, sh / ih);
+    updateScaleLimits();
     scale = minScale;
     panX = (sw - iw * scale) / 2;
     panY = (sh - ih * scale) / 2;
@@ -28,6 +41,7 @@
     const iw = img.naturalWidth, ih = img.naturalHeight;
     const w = iw * scale, h = ih * scale;
     const sw = stage.clientWidth, sh = stage.clientHeight;
+    viewW = sw; viewH = sh;
     // Overscroll by half the stage size so a point near the image's edge can
     // still be scrolled all the way to screen center (e.g. legend click-to-locate)
     // instead of getting stuck against the image boundary.
@@ -36,6 +50,7 @@
     if (h <= sh) { panY = (sh - h) / 2; } else { panY = clamp(panY, sh - h - overscrollY, overscrollY); }
     viewport.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
     updateYouAreHereMarker();
+    positionPing();
   }
 
   function setZoom(newScale, cx, cy) {
@@ -48,6 +63,21 @@
   }
 
   // --- Legend rendering ---
+  // Center and size of the box around all of a hall's rooms, as map fractions.
+  function sectionBounds(section) {
+    const xs = section.items.map((i) => i[2]);
+    const ys = section.items.map((i) => i[3]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, sx: Math.max(x1 - x0, 0.02), sy: Math.max(y1 - y0, 0.02) };
+  }
+
+  // Legend rows and search results carry these so a click can be traced back to
+  // its FLOORS entry. No data-item means the entry is the whole hall.
+  function entryAttrs(floor, sectionIndex, itemIndex) {
+    return `role="button" tabindex="0" data-floor="${floor}" data-section="${sectionIndex}"` +
+      (itemIndex === undefined ? '' : ` data-item="${itemIndex}"`);
+  }
+
   function renderLegend(floor) {
     const data = FLOORS[floor];
     let html = '<div class="legend-icons">';
@@ -56,21 +86,15 @@
     });
     html += '</div>';
 
-    data.sections.forEach(section => {
-      const xs = section.items.map((i) => i[2]);
-      const ys = section.items.map((i) => i[3]);
-      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-      const sx = Math.max(Math.max(...xs) - Math.min(...xs), 0.02);
-      const sy = Math.max(Math.max(...ys) - Math.min(...ys), 0.02);
+    data.sections.forEach((section, si) => {
       html += `<div class="legend-section">
-        <div class="legend-section-title" style="background:${section.color}" data-floor="${floor}" data-cx="${cx}" data-cy="${cy}" data-sx="${sx}" data-sy="${sy}">${section.title}</div>
+        <div class="legend-section-title${section.darkText ? ' dark-text' : ''}" ${entryAttrs(floor, si)} style="background:${section.color}">${section.title}</div>
         <div class="legend-section-items">`;
       if (section.rooms) {
         html += `<div class="legend-rooms">${section.rooms}</div>`;
       }
-      section.items.forEach(([num, label, fx, fy]) => {
-        html += `<div class="legend-item" data-floor="${floor}" data-x="${fx}" data-y="${fy}"><span class="num" style="background:${section.color}">${num}</span><span class="label">${label}</span></div>`;
+      section.items.forEach(([num, label], ii) => {
+        html += `<div class="legend-item" ${entryAttrs(floor, si, ii)}><span class="num${section.darkText ? ' dark-text' : ''}" style="background:${section.color}">${num}</span><span class="label">${label}</span></div>`;
       });
       html += `</div></div>`;
     });
@@ -81,8 +105,10 @@
   // --- Floor switching, preserving zoom/pan ---
   let hasLoadedOnce = false;
 
+  // Uses the stage size from the last applyTransform() rather than the live
+  // one, so it still describes the right spot after a resize or rotation.
   function captureViewState() {
-    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const sw = viewW, sh = viewH;
     const iw = img.naturalWidth, ih = img.naturalHeight;
     if (!iw || !ih) return null;
     return {
@@ -95,72 +121,147 @@
   function restoreViewState(state) {
     const sw = stage.clientWidth, sh = stage.clientHeight;
     const iw = img.naturalWidth, ih = img.naturalHeight;
-    minScale = Math.min(sw / iw, sh / ih);
+    updateScaleLimits();
     scale = clamp(state.scaleRatio * minScale, minScale, maxScale);
     panX = sw / 2 - state.fracX * iw * scale;
     panY = sh / 2 - state.fracY * ih * scale;
     applyTransform();
   }
 
+  // Re-fit after the stage changes size, keeping the user's place if they're
+  // zoomed in (rotating a phone shouldn't lose the room they were looking at).
+  function refitStage() {
+    const state = scale > minScale * 1.01 ? captureViewState() : null;
+    if (state) { restoreViewState(state); } else { fitToStage(); }
+  }
+
+  const mapError = document.getElementById('map-error');
+
   function loadFloor(n, afterLoad) {
     const prevState = (hasLoadedOnce && !afterLoad) ? captureViewState() : null;
     currentFloor = n;
-    img.src = FLOORS[n].image;
-    document.getElementById('btn-floor1').classList.toggle('active', n === 1);
-    document.getElementById('btn-floor2').classList.toggle('active', n === 2);
+    mapReady = false;
+    stage.classList.add('loading');
+    mapError.classList.add('hidden');
+    clearPing();
+    hideRoomCard();
+    yahMarker.classList.add('hidden');
+    document.querySelectorAll('.floor-btn').forEach((btn) => {
+      const active = parseInt(btn.dataset.floor, 10) === n;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active);
+    });
     renderLegend(n);
+    img.onerror = () => { mapError.classList.remove('hidden'); };
     img.onload = () => {
+      mapReady = true;
+      stage.classList.remove('loading');
+      // Fetch the other floor in the background so switching is instant, even
+      // on a weak phone signal.
+      if (!hasLoadedOnce) { new Image().src = FLOORS[n === 1 ? 2 : 1].image; }
       hasLoadedOnce = true;
       if (afterLoad) { afterLoad(); }
       else if (prevState) { restoreViewState(prevState); }
       else { fitToStage(); }
     };
+    img.src = FLOORS[n].image;
   }
 
-  document.getElementById('btn-floor1').addEventListener('click', () => loadFloor(1));
-  document.getElementById('btn-floor2').addEventListener('click', () => loadFloor(2));
-  window.addEventListener('resize', fitToStage);
+  document.querySelectorAll('.floor-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const n = parseInt(btn.dataset.floor, 10);
+      clearSearch();
+      if (n !== currentFloor || !mapReady) { loadFloor(n); }
+    });
+  });
+  window.addEventListener('resize', refitStage);
 
   // --- Legend item click: pan/zoom map to that marker ---
-  function pingAt(x, y) {
+  // The ping is tied to a map position (not a screen position) so it stays on
+  // its room if the user pans or zooms while it's showing.
+  let ping = null;   // { el, fx, fy, timer } or null
+
+  function pingAt(fx, fy) {
+    clearPing();
     const el = document.createElement('div');
     el.className = 'map-ping';
-    el.style.left = x + 'px';
-    el.style.top = y + 'px';
     stage.appendChild(el);
-    setTimeout(() => el.remove(), 3200);
+    ping = { el, fx, fy, timer: setTimeout(clearPing, 3200) };
+    positionPing();
   }
+
+  function positionPing() {
+    if (!ping) return;
+    ping.el.style.left = (panX + ping.fx * img.naturalWidth * scale) + 'px';
+    ping.el.style.top = (panY + ping.fy * img.naturalHeight * scale) + 'px';
+  }
+
+  function clearPing() {
+    if (!ping) return;
+    clearTimeout(ping.timer);
+    ping.el.remove();
+    ping = null;
+  }
+
+  // --- Room card (phone layout only) ---
+  // On a phone the legend is a drawer that covers the map, so the selected
+  // room or hall is named in a small card over the map instead.
+  const roomCard = document.getElementById('room-card');
+  const roomCardNum = document.getElementById('room-card-num');
+
+  function showRoomCard(num, label, detail, section) {
+    if (!isMobileLayout()) return;
+    roomCardNum.textContent = num;
+    roomCardNum.style.background = section.color;
+    roomCardNum.classList.toggle('dark-text', !!section.darkText);
+    document.getElementById('room-card-label').textContent = label;
+    document.getElementById('room-card-hall').textContent = detail;
+    roomCard.classList.remove('hidden');
+    hint.classList.add('hidden');
+  }
+
+  function showRoomCardForItem(floor, section, item) {
+    showRoomCard(item[0], item[1], `${section.title} · ${FLOORS[floor].label}`, section);
+  }
+
+  function hideRoomCard() { roomCard.classList.add('hidden'); }
+  document.getElementById('room-card-close').addEventListener('click', hideRoomCard);
 
   // Switches floor first (if needed) then runs `doFocus` once the new
   // image has loaded; runs immediately if already on the right floor.
   function runOnFloor(floor, doFocus) {
-    if (floor !== currentFloor) {
+    if (floor !== currentFloor || !mapReady) {
       loadFloor(floor, doFocus);
     } else {
       doFocus();
     }
   }
 
-  function focusPoint(floor, fracX, fracY) {
+  // On a small screen 3.2x the fit scale still leaves the map's numbers too
+  // small to read, so never focus a room at less than this absolute scale.
+  const MIN_FOCUS_SCALE = 0.7;
+
+  function focusPoint(floor, fracX, fracY, afterFocus) {
     runOnFloor(floor, () => {
       const sw = stage.clientWidth, sh = stage.clientHeight;
       const iw = img.naturalWidth, ih = img.naturalHeight;
-      minScale = Math.min(sw / iw, sh / ih);
-      scale = clamp(minScale * 3.2, minScale, maxScale);
+      updateScaleLimits();
+      scale = clamp(Math.max(minScale * 3.2, MIN_FOCUS_SCALE), minScale, maxScale);
       panX = sw / 2 - fracX * iw * scale;
       panY = sh / 2 - fracY * ih * scale;
       applyTransform();
-      pingAt(sw / 2, sh / 2);
+      pingAt(fracX, fracY);
+      afterFocus();
     });
   }
 
   // Zooms to fit a whole hall (its rooms' bounding box) rather than a single
   // room -- used by clicking a legend section title.
-  function focusRegion(floor, centerX, centerY, spanX, spanY) {
+  function focusRegion(floor, centerX, centerY, spanX, spanY, afterFocus) {
     runOnFloor(floor, () => {
       const sw = stage.clientWidth, sh = stage.clientHeight;
       const iw = img.naturalWidth, ih = img.naturalHeight;
-      minScale = Math.min(sw / iw, sh / ih);
+      updateScaleLimits();
       const REGION_PADDING = 1.6; // breathing room around the hall's bounding box
       const fitScaleX = sw / (spanX * iw * REGION_PADDING);
       const fitScaleY = sh / (spanY * ih * REGION_PADDING);
@@ -168,26 +269,143 @@
       panX = sw / 2 - centerX * iw * scale;
       panY = sh / 2 - centerY * ih * scale;
       applyTransform();
-      pingAt(sw / 2, sh / 2);
+      pingAt(centerX, centerY);
+      afterFocus();
     });
   }
 
-  legendScroll.addEventListener('click', (e) => {
-    const sectionTitle = e.target.closest('.legend-section-title');
-    if (sectionTitle) {
-      focusRegion(
-        parseInt(sectionTitle.dataset.floor, 10),
-        parseFloat(sectionTitle.dataset.cx),
-        parseFloat(sectionTitle.dataset.cy),
-        parseFloat(sectionTitle.dataset.sx),
-        parseFloat(sectionTitle.dataset.sy)
-      );
-      return;
+  // Shared by the legend and the search results.
+  function activateEntry(target) {
+    const el = target.closest('[data-section]');
+    if (!el) return;
+    const floor = parseInt(el.dataset.floor, 10);
+    const section = FLOORS[floor].sections[el.dataset.section];
+    const item = section.items[el.dataset.item];
+    // The drawer covers the map on phones, so get it out of the way first.
+    if (isMobileLayout()) { setSidebarCollapsed(true); }
+    if (item) {
+      focusPoint(floor, item[2], item[3], () => showRoomCardForItem(floor, section, item));
+    } else {
+      const b = sectionBounds(section);
+      const detail = (section.rooms ? section.rooms + ' · ' : '') + FLOORS[floor].label;
+      focusRegion(floor, b.cx, b.cy, b.sx, b.sy, () => showRoomCard('', section.title, detail, section));
     }
-    const item = e.target.closest('.legend-item');
-    if (!item) return;
-    focusPoint(parseInt(item.dataset.floor, 10), parseFloat(item.dataset.x), parseFloat(item.dataset.y));
+  }
+
+  function addEntryHandlers(container) {
+    container.addEventListener('click', (e) => activateEntry(e.target));
+    container.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      activateEntry(e.target);
+    });
+  }
+  addEntryHandlers(legendScroll);
+
+  // --- Search (both floors at once) ---
+  const searchInput = document.getElementById('search-input');
+  const searchClear = document.getElementById('search-clear');
+  const searchResults = document.getElementById('search-results');
+  const searchStatus = document.getElementById('search-status');
+  const searchList = document.getElementById('search-list');
+
+  // "President's Office, C222" -> ['presidents', 'office', 'c222']
+  function searchWords(text) {
+    return text.toLowerCase().replace(/['\u2019]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  }
+
+  // Every typed word has to start a word in the text. Comparing with the
+  // spaces removed as well lets "bookstore" find "Book Store" and "e 105"
+  // find "E105".
+  function matchesSearch(text, queryWords) {
+    const words = searchWords(text);
+    const joined = queryWords.join('');
+    if (joined.length >= 3 && words.some((w, i) => words.slice(i).join('').startsWith(joined))) return true;
+    return queryWords.every((q) => words.some((w) =>
+      w.startsWith(q) || (Object.hasOwn(SEARCH_ALIASES, q) && w.startsWith(SEARCH_ALIASES[q]))));
+  }
+
+  // Most classrooms aren't listed individually, but each hall lists its range
+  // ("Rooms S102 - S175"), so a room number can still be matched to its hall.
+  function hallHasRoom(section, letter, number) {
+    const range = /([A-Z])(\d+) - [A-Z](\d+)/.exec(section.rooms || '');
+    return !!range && range[1] === letter && number >= +range[2] && number <= +range[3];
+  }
+
+  function findSearchResults(queryWords) {
+    const items = [], halls = [], roomHalls = [];
+    const room = /^([a-z])(\d{3})[a-z]?$/.exec(queryWords.join(''));
+    Object.keys(FLOORS).forEach((floor) => {
+      FLOORS[floor].sections.forEach((section, si) => {
+        section.items.forEach((item, ii) => {
+          if (matchesSearch(item[1], queryWords)) { items.push({ floor, section, si, item, ii }); }
+        });
+        if (matchesSearch(section.title, queryWords)) { halls.push({ floor, section, si }); }
+        if (room && hallHasRoom(section, room[1].toUpperCase(), +room[2])) { roomHalls.push({ floor, section, si }); }
+      });
+    });
+    const first = (r) => (searchWords(r.item[1]).join('').startsWith(queryWords.join('')) ? 0 : 1);
+    items.sort((a, b) => first(a) - first(b));
+    return { results: items.concat(halls), roomHalls };
+  }
+
+  function renderSearch() {
+    const query = searchInput.value.trim();
+    const queryWords = searchWords(query);
+    const searching = queryWords.length > 0;
+    searchClear.classList.toggle('hidden', searchInput.value === '');
+    searchResults.classList.toggle('hidden', !searching);
+    legendScroll.classList.toggle('hidden', searching);
+    if (!searching) return;
+
+    let { results, roomHalls } = findSearchResults(queryWords);
+    // Things the map only shows as symbols (restrooms, ATM...) have no
+    // position in the data, so say they're on the map rather than "no match".
+    const symbols = [...new Set(Object.values(FLOORS).flatMap((f) => f.icons.map((icon) => icon[1])))]
+      .filter((label) => matchesSearch(label, queryWords));
+
+    const status = [];
+    if (results.length) {
+      status.push(`${results.length} result${results.length === 1 ? '' : 's'}.`);
+    } else if (roomHalls.length) {
+      results = roomHalls;
+      status.push(`${query.toUpperCase()} isn't listed on its own. Rooms with that number are in:`);
+    }
+    if (symbols.length) { status.push(`Shown as a symbol on the map: ${symbols.join(', ')}.`); }
+    if (!status.length) { status.push(`Nothing found for "${query}". Try an office name or a room number like E105.`); }
+    searchStatus.textContent = status.join(' ');
+
+    searchList.innerHTML = results.map(({ floor, section, si, item, ii }) => {
+      const where = item ? `${section.title} · ${FLOORS[floor].label}`
+        : (section.rooms ? section.rooms + ' · ' : '') + FLOORS[floor].label;
+      return `<div class="legend-item search-result" ${entryAttrs(floor, si, ii)}>` +
+        `<span class="num${section.darkText ? ' dark-text' : ''}" style="background:${section.color}">${item ? item[0] : ''}</span>` +
+        `<span class="label">${item ? item[1] : section.title}<span class="sub">${where}</span></span></div>`;
+    }).join('');
+    searchResults.scrollTop = 0;
+  }
+
+  function clearSearch() {
+    if (searchInput.value === '') return;
+    searchInput.value = '';
+    renderSearch();
+  }
+
+  addEntryHandlers(searchList);
+  searchInput.addEventListener('input', renderSearch);
+  searchClear.addEventListener('click', () => { clearSearch(); searchInput.focus(); });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      searchInput.blur(); // puts the phone's keyboard away
+      if (searchList.firstElementChild) { activateEntry(searchList.firstElementChild); }
+    } else if (e.key === 'Escape' && searchInput.value !== '') {
+      e.preventDefault();
+      e.stopPropagation(); // clear first; a second Escape closes the drawer
+      clearSearch();
+    }
   });
+  // Scrolling the results puts the on-screen keyboard away so more of them show.
+  searchResults.addEventListener('touchmove', () => searchInput.blur(), { passive: true });
 
   setTimeout(() => hint.classList.add('hidden'), 5000);
 
@@ -250,7 +468,7 @@
   }
 
   function updateYouAreHereMarker() {
-    if (!youAreHere || youAreHere.floor !== currentFloor) {
+    if (!youAreHere || youAreHere.floor !== currentFloor || !mapReady) {
       yahMarker.classList.add('hidden');
       return;
     }
@@ -306,17 +524,21 @@
 
   function findNearestLegendItem(fracX, fracY) {
     const iw = img.naturalWidth, ih = img.naturalHeight;
-    let best = null, bestDist = Infinity;
-    legendScroll.querySelectorAll('.legend-item').forEach((el) => {
-      const ix = parseFloat(el.dataset.x), iy = parseFloat(el.dataset.y);
-      const dx = (ix - fracX) * iw, dy = (iy - fracY) * ih;
-      const screenDist = Math.hypot(dx, dy) * scale;
-      if (screenDist < bestDist) { bestDist = screenDist; best = el; }
+    let best = null;
+    FLOORS[currentFloor].sections.forEach((section, si) => {
+      section.items.forEach((item, ii) => {
+        const [, , ix, iy, box] = item;
+        const onLabel = box && fracX >= box[0] && fracX <= box[2] && fracY >= box[1] && fracY <= box[3];
+        const dist = onLabel ? 0 : Math.hypot((ix - fracX) * iw, (iy - fracY) * ih) * scale;
+        if (!best || dist < best.dist) { best = { section, item, si, ii, dist }; }
+      });
     });
-    return best ? { el: best, dist: bestDist } : null;
+    return best;
   }
 
-  function highlightLegendItem(el) {
+  function highlightLegendItem(sectionIndex, itemIndex) {
+    clearSearch(); // the legend is hidden while search results are showing
+    const el = legendScroll.querySelector(`[data-section="${sectionIndex}"][data-item="${itemIndex}"]`);
     const wasCollapsed = sidebar.classList.contains('collapsed');
     if (wasCollapsed) { setSidebarCollapsed(false); }
     setTimeout(() => {
@@ -329,8 +551,10 @@
   }
 
   let mouseDownPos = null;
+  let ignoreClicksUntil = 0;   // set by a double-tap so its second tap doesn't also pick a room
 
   stage.addEventListener('click', (e) => {
+    if (isMapChrome(e.target) || !mapReady || Date.now() < ignoreClicksUntil) return;
     const rect = stage.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
     const iw = img.naturalWidth, ih = img.naturalHeight;
@@ -358,8 +582,9 @@
 
     const match = findNearestLegendItem(fracX, fracY);
     if (match && match.dist <= MAP_TAP_TOLERANCE_PX) {
-      pingAt(cx, cy);
-      highlightLegendItem(match.el);
+      pingAt(match.item[2], match.item[3]);
+      if (isMobileLayout()) { showRoomCardForItem(currentFloor, match.section, match.item); }
+      else { highlightLegendItem(match.si, match.ii); }
     }
   });
 
@@ -369,6 +594,7 @@
   // --- Mouse drag ---
   let dragging = false, lastX = 0, lastY = 0;
   stage.addEventListener('mousedown', (e) => {
+    if (isMapChrome(e.target)) return;
     mouseDownPos = { x: e.clientX, y: e.clientY };
     if (placingMode) return;
     dragging = true; lastX = e.clientX; lastY = e.clientY;
@@ -392,33 +618,49 @@
 
   // --- Touch: pan + pinch ---
   let touchState = null;
+  let tapStart = null;   // { x, y, time } while a touch could still turn out to be a tap
+  let lastTap = null;    // previous completed tap, for double-tap detection
+  const TAP_MAX_MOVE_PX = 10;
+  const TAP_MAX_MS = 300;
+  const DOUBLE_TAP_MS = 300;
+  const DOUBLE_TAP_MAX_DIST_PX = 40;
+
   function dist(t0, t1) { return Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY); }
-  function mid(t0, t1, rect) {
+  function mid(t0, t1) {
+    const rect = stage.getBoundingClientRect();
     return { x: (t0.clientX + t1.clientX) / 2 - rect.left, y: (t0.clientY + t1.clientY) / 2 - rect.top };
   }
-  let lastTapTime = 0;
 
-  stage.addEventListener('touchstart', (e) => {
-    if (placingMode) return;
-    const rect = stage.getBoundingClientRect();
-    if (e.touches.length === 1) {
-      const now = Date.now();
-      if (now - lastTapTime < 300) { fitToStage(); }
-      lastTapTime = now;
-      touchState = { mode: 'pan', x: e.touches[0].clientX, y: e.touches[0].clientY };
-    } else if (e.touches.length === 2) {
+  // Called whenever a finger goes down or lifts, so a pinch hands over to a
+  // one-finger pan (and back) without the map jumping or going dead.
+  function beginTouchGesture(touches) {
+    if (touches.length === 1) {
+      touchState = { mode: 'pan', x: touches[0].clientX, y: touches[0].clientY };
+    } else if (touches.length === 2) {
       touchState = {
         mode: 'pinch',
-        startDist: dist(e.touches[0], e.touches[1]),
+        startDist: Math.max(dist(touches[0], touches[1]), 1),
         startScale: scale,
-        mid: mid(e.touches[0], e.touches[1], rect)
+        mid: mid(touches[0], touches[1])
       };
+    } else {
+      touchState = null;
     }
+  }
+
+  stage.addEventListener('touchstart', (e) => {
+    if (placingMode || isMapChrome(e.target)) return;
+    const t = e.touches[0];
+    tapStart = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, time: Date.now() } : null;
+    beginTouchGesture(e.touches);
   }, { passive: true });
 
   stage.addEventListener('touchmove', (e) => {
     if (!touchState) return;
     e.preventDefault();
+    if (tapStart && Math.hypot(e.touches[0].clientX - tapStart.x, e.touches[0].clientY - tapStart.y) > TAP_MAX_MOVE_PX) {
+      tapStart = null;
+    }
     if (touchState.mode === 'pan' && e.touches.length === 1) {
       const dx = e.touches[0].clientX - touchState.x;
       const dy = e.touches[0].clientY - touchState.y;
@@ -426,13 +668,36 @@
       touchState.x = e.touches[0].clientX; touchState.y = e.touches[0].clientY;
       applyTransform();
     } else if (touchState.mode === 'pinch' && e.touches.length === 2) {
-      const d = dist(e.touches[0], e.touches[1]);
-      const newScale = touchState.startScale * (d / touchState.startDist);
-      setZoom(newScale, touchState.mid.x, touchState.mid.y);
+      // Follow the fingers' midpoint as well as their spread, so you can pan
+      // and zoom in one gesture.
+      const m = mid(e.touches[0], e.touches[1]);
+      panX += m.x - touchState.mid.x; panY += m.y - touchState.mid.y;
+      touchState.mid = m;
+      setZoom(touchState.startScale * (dist(e.touches[0], e.touches[1]) / touchState.startDist), m.x, m.y);
     }
   }, { passive: false });
 
-  stage.addEventListener('touchend', () => { touchState = null; }, { passive: true });
+  stage.addEventListener('touchend', (e) => {
+    if (!touchState) return;
+    beginTouchGesture(e.touches);
+    const now = Date.now();
+    const tap = tapStart && now - tapStart.time <= TAP_MAX_MS ? { x: tapStart.x, y: tapStart.y, time: now } : null;
+    tapStart = null;
+    // Only two real taps in the same spot count as a double-tap -- not two
+    // quick swipes, and not fast taps on the zoom buttons.
+    if (tap && lastTap && now - lastTap.time <= DOUBLE_TAP_MS &&
+        Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) <= DOUBLE_TAP_MAX_DIST_PX) {
+      lastTap = null;
+      ignoreClicksUntil = now + 400;
+      hideRoomCard();
+      clearPing();
+      fitToStage();
+    } else {
+      lastTap = tap;
+    }
+  }, { passive: true });
+
+  stage.addEventListener('touchcancel', () => { touchState = null; tapStart = null; lastTap = null; }, { passive: true });
 
   // --- Zoom buttons ---
   document.getElementById('zoom-in').addEventListener('click', () => {
@@ -447,18 +712,20 @@
   const sidebar = document.getElementById('sidebar');
   const sidebarToggle = document.getElementById('sidebar-toggle');
   const sidebarBackdrop = document.getElementById('sidebar-backdrop');
-  const isMobileLayout = () => window.matchMedia('(max-width: 860px), (max-height: 500px)').matches;
+  const sidebarToggleIcon = document.getElementById('sidebar-toggle-icon');
 
   function setSidebarCollapsed(collapsed) {
     sidebar.classList.toggle('collapsed', collapsed);
     document.body.classList.toggle('sidebar-collapsed', collapsed);
     sidebarBackdrop.classList.toggle('visible', !collapsed && isMobileLayout());
+    sidebarToggle.setAttribute('aria-expanded', !collapsed);
+    sidebarToggleIcon.textContent = !collapsed && isMobileLayout() ? '\u2715' : '\u2630';
     // On mobile the sidebar is an overlay (position:fixed) that doesn't
     // affect the stage's size at all, so re-fitting the map here would just
     // reset whatever zoom/pan the user was on every time they open or close
     // the legend. Only desktop's flex-based collapse actually resizes the
     // stage and needs a re-fit.
-    if (!isMobileLayout()) { setTimeout(fitToStage, 260); }
+    if (!isMobileLayout()) { setTimeout(refitStage, 260); }
   }
 
   sidebarToggle.addEventListener('click', () => {
@@ -468,6 +735,19 @@
 
   // On phones, start with the legend hidden so the map is what you see first.
   if (isMobileLayout()) { setSidebarCollapsed(true); }
+
+  // Crossing between the phone and kiosk layouts (e.g. rotating a tablet)
+  // returns to that layout's default: drawer closed, or sidebar open.
+  let wasMobileLayout = isMobileLayout();
+  window.addEventListener('resize', () => {
+    if (isMobileLayout() === wasMobileLayout) return;
+    wasMobileLayout = !wasMobileLayout;
+    setSidebarCollapsed(wasMobileLayout);
+    if (wasMobileLayout) { setAutocycle(false); } else { hideRoomCard(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isMobileLayout()) { setSidebarCollapsed(true); }
+  });
 
   // --- Auto-cycle (for passive displays) ---
   const autocycleBtn = document.getElementById('autocycle-toggle');
@@ -479,6 +759,7 @@
   function setAutocycle(on) {
     autocycleOn = on;
     autocycleBtn.classList.toggle('on', on);
+    autocycleBtn.setAttribute('aria-pressed', on);
     autocycleLabel.textContent = on ? `Auto-cycling every ${CYCLE_SECONDS}s` : 'Auto-cycle floors';
     if (autocycleInterval) clearInterval(autocycleInterval);
     if (on) {
@@ -515,6 +796,8 @@
   // period of no interaction, so a kiosk left zoomed/panned by one person
   // resets itself for the next. Doesn't touch which floor is showing (that's
   // a separate, more disruptive change) or the sidebar's open/closed state.
+  // Skipped in the phone layout: that's one person's own device, and they may
+  // well glance back at the room they zoomed to after a few minutes' walk.
   const IDLE_RESET_MS = 90 * 1000;
   let idleTimer = null;
 
@@ -522,11 +805,15 @@
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       if (placingMode) { setPlacingMode(false); }
-      fitToStage();
+      if (!isMobileLayout()) {
+        searchInput.blur();
+        clearSearch();
+        fitToStage();
+      }
     }, IDLE_RESET_MS);
   }
 
-  ['mousedown', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'click', 'keydown'].forEach((evt) => {
+  ['mousedown', 'mousemove', 'wheel', 'touchstart', 'touchmove', 'click', 'keydown', 'input'].forEach((evt) => {
     document.addEventListener(evt, scheduleIdleReset, { passive: true });
   });
   scheduleIdleReset();

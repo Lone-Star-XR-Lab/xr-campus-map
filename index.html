@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Interactive campus map and room directory for LSC-Tomball.">
+<meta name="theme-color" content="#0b1220">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%232f6fed' d='M16 2a10 10 0 0 0-10 10c0 7 10 18 10 18s10-11 10-18A10 10 0 0 0 16 2z'/%3E%3Ccircle cx='16' cy='12' r='4' fill='%23fff'/%3E%3C/svg%3E">
 <title>LSC-Tomball Campus Map</title>
 <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -12,10 +15,18 @@
   <div id="sidebar">
     <div id="sidebar-header">
       <h1 id="sidebar-title">LSC-Tomball<small>Campus Map</small></h1>
-      <div id="floor-switch">
-        <button id="btn-floor1" class="active" data-floor="1">1st Floor</button>
-        <button id="btn-floor2" data-floor="2">2nd Floor</button>
+      <div id="floor-switch" class="floor-switch" role="group" aria-label="Floor">
+        <button class="floor-btn active" data-floor="1" aria-pressed="true">1st Floor</button>
+        <button class="floor-btn" data-floor="2" aria-pressed="false">2nd Floor</button>
       </div>
+      <div id="search-box">
+        <input id="search-input" type="search" placeholder="Search rooms, offices, places" aria-label="Search both floors" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+        <button id="search-clear" class="hidden" aria-label="Clear search">&times;</button>
+      </div>
+    </div>
+    <div id="search-results" class="hidden">
+      <div id="search-status" role="status"></div>
+      <div id="search-list"></div>
     </div>
     <div id="legend-scroll"></div>
     <div id="sidebar-footer"></div>
@@ -35,7 +46,26 @@
       <div class="qr-label">Scan to open on your phone</div>
     </div>
 
-    <div id="hint">Drag to pan &middot; Pinch or scroll to zoom &middot; Double-tap to reset</div>
+    <div id="stage-floor-switch" class="floor-switch" role="group" aria-label="Floor">
+      <button class="floor-btn active" data-floor="1" aria-pressed="true">1st Floor</button>
+      <button class="floor-btn" data-floor="2" aria-pressed="false">2nd Floor</button>
+    </div>
+
+    <div id="hint">
+      <span class="hint-kiosk">Drag to pan &middot; Pinch or scroll to zoom &middot; Double-tap to reset</span>
+      <span class="hint-phone">Pinch to zoom &middot; Tap a number to see what it is</span>
+    </div>
+
+    <div id="map-error" class="hidden" role="alert">The map couldn't load. Check your connection, then tap a floor to try again.</div>
+
+    <div id="room-card" class="hidden" role="status">
+      <span id="room-card-num"></span>
+      <div id="room-card-text">
+        <div id="room-card-label"></div>
+        <div id="room-card-hall"></div>
+      </div>
+      <button id="room-card-close" aria-label="Dismiss">&times;</button>
+    </div>
 
     <div id="controls">
       <button class="ctrl-btn" id="zoom-in" aria-label="Zoom in">+</button>
@@ -43,15 +73,15 @@
       <button class="ctrl-btn" id="zoom-reset" aria-label="Reset view">&#8634;</button>
     </div>
 
-    <div id="autocycle-toggle">
+    <button id="autocycle-toggle" aria-pressed="false">
       <span class="dot"></span>
       <span id="autocycle-label">Auto-cycle floors</span>
-    </div>
+    </button>
   </div>
 </div>
 
 <div id="sidebar-backdrop"></div>
-<button id="sidebar-toggle" aria-label="Toggle legend">&#9776;</button>
+<button id="sidebar-toggle" aria-label="Room list" aria-controls="sidebar" aria-expanded="true"><span id="sidebar-toggle-icon" aria-hidden="true">&#9776;</span><span id="sidebar-toggle-label">Rooms</span></button>
 
 <script src="js/vendor/qrcode.js"></script>
 <script src="js/floors-data.js"></script>

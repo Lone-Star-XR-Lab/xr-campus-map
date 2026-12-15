@@ -18,9 +18,16 @@ html, body {
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   overflow: hidden;
+  overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
+button { font-family: inherit; touch-action: manipulation; }
+:focus-visible { outline: 3px solid #8db4ff; outline-offset: 2px; }
+.dark-text { color: #1a1200 !important; }
 
 #app {
   display: flex;
@@ -52,6 +59,27 @@ html, body {
   display: block;
   box-shadow: 0 0 60px rgba(0,0,0,0.6);
 }
+
+#stage.loading #viewport img { opacity: 0.25; }
+#viewport img { transition: opacity 0.15s; }
+
+#map-error {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(320px, 80%);
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--panel);
+  text-align: center;
+  line-height: 1.4;
+  z-index: 19;
+}
+#map-error.hidden { display: none; }
+
+/* Phone-layout-only elements: shown by the mobile media query below. */
+#stage-floor-switch, #room-card, .hint-phone, #sidebar-toggle-label { display: none; }
 
 /* #hint, #controls and #autocycle-toggle live inside #stage (position:absolute,
    not fixed) so they're anchored to the map area itself -- they automatically
@@ -109,6 +137,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 10px;
+  border: none;
   background: var(--panel);
   padding: 10px 16px 10px 14px;
   border-radius: 999px;
@@ -136,10 +165,13 @@ html, body {
   border-right: 1px solid rgba(255,255,255,0.06);
   display: flex;
   flex-direction: column;
-  transition: margin-left 0.25s ease;
+  touch-action: pan-y;
+  transition: margin-left 0.25s ease, visibility 0.25s;
 }
+/* visibility:hidden keeps a closed legend out of keyboard/screen-reader order */
 #sidebar.collapsed {
   margin-left: calc(var(--sidebar-w) * -1);
+  visibility: hidden;
 }
 
 #sidebar-header {
@@ -159,14 +191,14 @@ html, body {
   margin-top: 2px;
 }
 
-#floor-switch {
+.floor-switch {
   display: flex;
   gap: 6px;
   background: var(--panel-2);
   border-radius: 999px;
   padding: 5px;
 }
-#floor-switch button {
+.floor-switch button {
   flex: 1;
   border: none;
   background: transparent;
@@ -178,12 +210,51 @@ html, body {
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
-#floor-switch button.active {
+.floor-switch button.active {
   background: var(--accent);
   color: #fff;
 }
 
-#legend-scroll {
+/* ---------- Search ---------- */
+#search-box { position: relative; margin-top: 10px; }
+#search-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 44px 0 14px;
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px; /* iOS zooms the whole page on focus below 16px */
+  -webkit-appearance: none;
+  appearance: none;
+  /* body turns selection off, which would stop typing in iOS Safari */
+  user-select: text;
+  -webkit-user-select: text;
+}
+#search-input::placeholder { color: var(--text-dim); opacity: 1; }
+#search-input::-webkit-search-cancel-button { display: none; }
+#search-clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+#search-clear.hidden, #search-results.hidden, #legend-scroll.hidden { display: none; }
+#search-status { padding: 8px 0; font-size: 0.85rem; line-height: 1.4; color: var(--text-dim); }
+.search-result .sub { display: block; margin-top: 1px; font-size: 0.8rem; color: var(--text-dim); }
+.search-result.legend-item { align-items: center; min-height: 48px; gap: 12px; }
+.search-result.legend-item .label { color: var(--text); }
+.search-result.legend-item .num { min-width: 26px; height: 26px; }
+
+#legend-scroll, #search-results {
   flex: 1 1 auto;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -480,7 +551,7 @@ body.sidebar-collapsed #sidebar-toggle {
     z-index: 26;
     box-shadow: 8px 0 32px rgba(0,0,0,0.5);
     transform: translateX(0);
-    transition: transform 0.25s ease;
+    transition: transform 0.25s ease, visibility 0.25s;
     margin-left: 0;
     will-change: transform;
     -webkit-backface-visibility: hidden;
@@ -507,10 +578,75 @@ body.sidebar-collapsed #sidebar-toggle {
     pointer-events: auto;
   }
 
+  /* Floor buttons live on the map itself here, since the sidebar's own pair
+     is hidden inside the closed drawer. */
+  #stage-floor-switch {
+    display: flex;
+    position: absolute;
+    top: max(14px, env(safe-area-inset-top));
+    left: max(14px, env(safe-area-inset-left));
+    z-index: 20;
+    padding: 4px;
+    background: var(--panel);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  }
+  .floor-switch button { min-height: 44px; padding: 0 14px; }
+  #stage-floor-switch button { min-height: 40px; white-space: nowrap; }
+
+  /* The hint and the room card share the space left of the zoom buttons. */
+  #hint, #room-card {
+    position: absolute;
+    left: max(14px, env(safe-area-inset-left));
+    right: calc(max(14px, env(safe-area-inset-right)) + 60px);
+    bottom: max(16px, env(safe-area-inset-bottom));
+    max-width: 420px;
+    transform: none;
+  }
   #hint {
-    bottom: 84px;
-    font-size: 0.75rem;
-    padding: 7px 14px;
+    width: fit-content;
+    font-size: 0.82rem;
+    padding: 9px 14px;
+    border-radius: 14px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+  .hint-kiosk { display: none; }
+  .hint-phone { display: inline; }
+
+  #room-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 21;
+    padding: 10px 4px 10px 12px;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+  }
+  #room-card.hidden { display: none; }
+  #room-card-num {
+    flex: 0 0 auto;
+    min-width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    color: #fff;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #room-card-num:empty { min-width: 8px; }
+  #room-card-text { flex: 1 1 auto; min-width: 0; }
+  #room-card-label { font-size: 0.98rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  #room-card-hall { margin-top: 2px; font-size: 0.82rem; color: var(--text-dim); }
+  #room-card-close {
+    flex: 0 0 44px;
+    height: 44px;
+    border: none;
+    background: none;
+    color: var(--text-dim);
+    font-size: 1.5rem;
+    cursor: pointer;
   }
 
   /* The sidebar now overlays from the left on mobile, so these move to the
@@ -518,7 +654,7 @@ body.sidebar-collapsed #sidebar-toggle {
   #controls {
     bottom: max(16px, env(safe-area-inset-bottom));
     left: auto;
-    right: 16px;
+    right: max(14px, env(safe-area-inset-right));
     gap: 8px;
   }
   .ctrl-btn {
@@ -528,37 +664,72 @@ body.sidebar-collapsed #sidebar-toggle {
   }
 
   /* Scanning a QR code to open the page you're already on is pointless --
-     this is a kiosk-display feature, so hide it once we're in phone/tablet layout. */
-  #qr-widget {
+     this is a kiosk-display feature, so hide it once we're in phone/tablet layout.
+     Same for auto-cycle, which is only for unattended displays. */
+  #qr-widget, #autocycle-toggle {
     display: none;
-  }
-
-  #autocycle-toggle {
-    left: auto;
-    right: 72px;
-    bottom: max(16px, env(safe-area-inset-bottom));
-    padding: 8px 14px 8px 12px;
-    font-size: 0.78rem;
   }
 
   #sidebar-toggle {
     top: max(14px, env(safe-area-inset-top));
     right: max(14px, env(safe-area-inset-right));
+    width: 48px;
+    height: 48px;
+  }
+  /* Closed, the toggle is a labelled pill; open, it shrinks to a round X. */
+  body.sidebar-collapsed #sidebar-toggle {
+    right: max(14px, env(safe-area-inset-right));
+    width: auto;
+    padding: 0 18px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  body.sidebar-collapsed #sidebar-toggle-label {
+    display: inline;
+    font-size: 0.9rem;
+    font-weight: 600;
   }
 
-  #sidebar-header, #legend-scroll, #sidebar-footer {
+  #sidebar { padding-left: env(safe-area-inset-left); }
+  #sidebar-header { padding-top: max(18px, env(safe-area-inset-top)); }
+  #legend-scroll, #search-results { padding-bottom: max(24px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  #sidebar-footer { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+  #sidebar-header, #legend-scroll, #search-results, #sidebar-footer {
     padding-left: 16px;
     padding-right: 16px;
   }
+
+  /* Finger-sized rows and readable text */
+  .legend-item {
+    align-items: center;
+    min-height: 44px;
+    gap: 10px;
+    font-size: 0.95rem;
+  }
+  .legend-item .num { min-width: 26px; height: 26px; font-size: 0.82rem; }
+  .legend-item .label { color: var(--text); }
+  .legend-section-title { padding: 13px 14px; font-size: 0.95rem; }
+  .legend-rooms, .legend-icon-row { font-size: 0.85rem; }
 }
 
-/* Very narrow phones: shrink the auto-cycle label further so it doesn't crowd the zoom controls */
-@media (max-width: 380px) {
-  #autocycle-toggle .label-text,
-  #autocycle-label {
-    max-width: 34vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+/* Sideways phones: the map has its own floor buttons, so drop the drawer's
+   copy to leave more height for the list. */
+@media (max-height: 500px) {
+  #sidebar-header #floor-switch { display: none; }
+  #sidebar-header h1 { margin-bottom: 6px; }
+}
+
+/* Smallest phones: keep a gap between the floor buttons and the Rooms button */
+@media (max-width: 350px) {
+  #stage-floor-switch button { padding: 0 10px; font-size: 0.82rem; }
+  body.sidebar-collapsed #sidebar-toggle { padding: 0 14px; }
+}
+
+/* Use "none" here, not a near-zero duration: a duration on * would give every
+   element a transition, including #viewport, making the map lag its markers. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  .legend-item.legend-item-flash { background: rgba(255,59,59,0.45); }
 }

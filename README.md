@@ -15,20 +15,29 @@ if the browser blocks local `file://` requests for the images/scripts):
 python3 -m http.server 8765
 ```
 
-Then visit `http://localhost:8765/`.
+Then visit `http://localhost:8765/`. (On Windows the command is usually
+`py -m http.server 8765`. Any static file server works.)
 
 ## Features
 
-- **Floor switching** — toggle between 1st/2nd floor via the sidebar buttons.
+- **Floor switching** — toggle between 1st/2nd floor via the sidebar buttons
+  (on phones, buttons directly on the map).
 - **Pan/zoom** — mouse drag + scroll wheel, or touch drag + pinch. Double-tap
   (or the reset button) fits the map back to the screen.
 - **Side legend** — icon key and room directory on the left, color-coded to
   match the hall colors on the map. Swaps automatically when you change
   floors.
+- **Search** — the box at the top of the sidebar searches rooms, offices and
+  places on both floors. A classroom number that isn't listed on its own (e.g.
+  "S153") points to the hall whose room range contains it.
+- **Campus Places** — the big labeled places (Book Store, Public Library,
+  Fitness Center, etc.) are listed with a star, since they have no number on
+  the map. Tapping a place's name on the map works too.
 - **Click-to-locate** — clicking a legend entry pans/zooms the map to that
   room and drops a brief marker on it. Switches floors first if needed.
   Works in reverse too: tapping a numbered room directly on the map scrolls
-  to and briefly flashes the matching legend entry.
+  to and briefly flashes the matching legend entry (on phones, it names the
+  room in a card at the bottom of the map).
 - **Click a hall name to see the whole hall** — clicking a colored section
   header (e.g. "SOUTH HALL") zooms to fit that entire hall on screen,
   instead of one room.
@@ -36,7 +45,8 @@ Then visit `http://localhost:8765/`.
   every 15s, for unattended passive displays.
 - **Idle reset** — if left untouched for 90s, the map snaps back to the
   default fit-to-screen zoom/pan, so a kiosk left zoomed in by one person
-  resets itself for the next. Doesn't change which floor is showing.
+  resets itself for the next. Doesn't change which floor is showing. Off in
+  the phone layout, where it would lose a student's place mid-walk.
 - **Collapsible sidebar** — the ☰ button hides the legend to maximize map
   space on smaller screens.
 - **"You Are Here" marker** — a persistent pin saved in the browser's
@@ -45,8 +55,10 @@ Then visit `http://localhost:8765/`.
   display never affects the one in the Commons. The control that sets it is
   hidden by default; see "Setting up a new kiosk display" below.
 - **Mobile-friendly** — on a phone/narrow screen the sidebar becomes a
-  slide-in drawer (from the left) instead of squeezing the map, and starts
-  closed so the map is what you see first.
+  slide-in drawer (the **Rooms** button) instead of squeezing the map, and
+  starts closed so the map is what you see first. Picking a room closes the
+  drawer, zooms to the room, and names it in a card. Auto-cycle and the QR
+  code are hidden, since they only make sense on a kiosk.
 - **QR code** — a "scan to open on your phone" code in the bottom-right of
   the map (kiosk/desktop view only) encodes the page's own URL, so a student
   standing at the display can pull up the same live map on their phone. See
@@ -86,7 +98,11 @@ a new/better map:
 
 Everything shown in the sidebar legend — icons, hall colors, and the room
 list — lives in `js/floors-data.js`. Add/remove/rename an entry there and
-the sidebar updates automatically; no HTML/CSS changes needed.
+the sidebar and search update automatically; no HTML/CSS changes needed.
+
+Search finds a classroom's hall from that hall's `rooms` text, so keep it in
+the form `Rooms S102 - S175`. If people search for a word that isn't in the
+directory (like "gym"), add it to `SEARCH_ALIASES` in the same file.
 
 ## Setting up a new kiosk display
 
@@ -109,6 +125,15 @@ site data), the pin will need to be set again. The admin controls
 themselves reset to hidden on every page reload, so you'll need the 5-tap
 gesture again if you reload the kiosk page to make a change.
 
+## Where it's hosted
+
+The live site is on GitHub Pages:
+<https://lone-star-xr-lab.github.io/xr-campus-map/>
+
+Once a change is pushed, students can see it within a few minutes, so run
+through the phone checklist at the end of this file. To take the site down,
+go to the repo's **Settings → Pages** on GitHub and unpublish it.
+
 ## Hosting it so the QR code actually works
 
 The QR code in the bottom-right of the map encodes whatever URL is
@@ -120,7 +145,30 @@ anything about deployment, it just points at itself. That means:
   `localhost`/a local file path that a student's phone can't reach —
   scanning it won't do anything useful.
 - For the QR code to work for students, the kiosk needs to load the page
-  from somewhere reachable off that device — e.g. hosted on GitHub Pages,
-  a campus web server, or any HTTPS URL the campus Wi-Fi/cellular network
-  can resolve. Once it's loaded from that real URL, the QR code
+  from the GitHub Pages address above (or any other HTTPS URL a phone can
+  reach), not from a local copy. Once it's loaded from that real URL, the QR code
   automatically encodes the right thing — no config needed.
+
+## Checking a change before students see it
+
+Automated browser checks can't fully stand in for real phones. After any
+change to the layout, map images, or `js/app.js`, open the hosted page on at
+least one iPhone (Safari) and one Android phone (Chrome) and confirm:
+
+- [ ] The map appears first, with the floor buttons, **Rooms** button and zoom
+      buttons all visible and not overlapping.
+- [ ] Pinch, drag, and fast repeated taps on **+** / **−** all behave.
+- [ ] **Rooms** → pick a room: the drawer closes and the red marker is on the
+      right number. Try a couple of rooms on each floor.
+- [ ] Tapping a number on the map names the right room.
+- [ ] Search for "library" and a classroom number from a real schedule. The
+      page shouldn't zoom in when the keyboard opens, and picking a result
+      should put the keyboard away.
+- [ ] Rotating the phone while zoomed in keeps your place.
+- [ ] Scanning the kiosk's QR code opens the map on cellular data, not just
+      campus Wi-Fi.
+
+On the kiosk, also check that touching the search box brings up an on-screen
+keyboard (a Windows setting, not something this page controls), mouse/touch
+dragging, that the QR code is visible,
+and that the "You Are Here" pin is still set.
