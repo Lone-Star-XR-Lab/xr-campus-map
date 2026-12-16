@@ -75,6 +75,16 @@ Then visit `http://localhost:8765/`. (On Windows the command is usually
   opens on the right floor showing where the student is standing. See
   "Hosting it so the QR code actually works" below.
 
+## Installing it on a phone
+
+Students can add the map to their home screen and open it like an app:
+
+- **Android (Chrome):** menu (three dots) > **Add to Home screen** > **Install**.
+- **iPhone (Safari):** Share button > **Add to Home Screen**.
+
+Installing only works from the hosted site, not from a file opened on a computer. The
+installed app still needs an internet connection.
+
 ## Folder structure
 
 ```

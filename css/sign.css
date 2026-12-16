@@ -1,7 +1,7 @@
 /* Printable sign (sign.html). Sized in inches for US Letter paper. */
 :root {
-  --navy: #0b3155;    /* the map's own label color */
-  --yellow: #f5b400;  /* same as the "You Are Here" pin on the map */
+  --navy: #022247;    /* both from the XR Lab logo */
+  --yellow: #fecf1c;  /* same as the "You Are Here" pin on the map */
 }
 @page { size: letter portrait; margin: 0; }
 * { box-sizing: border-box; margin: 0; }
@@ -88,7 +88,7 @@ h1 { margin: 0.1in 0 0.2in; font-size: 41pt; font-weight: 700; line-height: 1.04
   gap: 0.2in;
   padding: 0.13in 0.4in 0.15in;
   background: var(--yellow);
-  color: #1a1200;
+  color: var(--navy);
   font-size: 21pt;
   line-height: 1.2;
 }
@@ -105,7 +105,7 @@ h1 { margin: 0.1in 0 0.2in; font-size: 41pt; font-weight: 700; line-height: 1.04
   transform: translate(-50%, -50%);
   background: var(--yellow);
   border: 0.05in solid #fff;
-  box-shadow: 0 0 0 0.035in #1a1200;
+  box-shadow: 0 0 0 0.035in var(--navy);
 }
 #address { padding-top: 0.12in; font-size: 12.5pt; font-weight: 600; text-align: center; }
 

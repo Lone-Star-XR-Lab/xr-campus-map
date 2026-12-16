@@ -170,6 +170,15 @@ transform.
   `stopFollowing()`, or the next GPS fix will pull the map back to the dot.
 - Testing needs https or `localhost`; browser dev tools can fake a position.
 
+## Installing on a phone
+
+`manifest.webmanifest` plus `assets/icons/` make the site installable. Its paths are
+relative, so it works under the GitHub Pages subfolder. `start_url` has no `here`
+parameter on purpose: an app installed after scanning a sign must not open with that
+sign's pin forever. There is no service worker, so the app needs a connection; adding
+one means handling stale copies of the map. Keep the icon's pin inside the middle 80%,
+since Android crops it to a circle.
+
 ## Search
 
 `renderSearch()` in `js/app.js` shows results in `#search-results` and hides
@@ -220,6 +229,10 @@ encodes `window.location.href` (plus the `here` pin, if set) as an SVG via `qr.c
 
 ## Conventions
 
+- The interface colors are variables at the top of `css/styles.css`, sampled from
+  the XR Lab logo (`css/sign.css` uses the same two). Text on gold must be
+  `--on-accent`, not white. Hall colors are separate, in `js/floors-data.js`, and
+  the live location dot stays blue so it can't be mistaken for the gold pin.
 - No inline styles in the JS-generated legend HTML except the two
   intentional ones (`section.color` backgrounds) — everything else should be
   a CSS class in `css/styles.css`.
