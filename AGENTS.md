@@ -149,6 +149,11 @@ transform.
   requires it.
 - Never store or send the position, and keep the accuracy circle: indoor GPS is
   often 20-50 m off and has no usable floor information.
+- The circle is deliberately wider than the phone's reported accuracy
+  (`ACCURACY_MARGIN`): in an on-campus test the raw circle sat in the courtyard
+  while the person was inside a hall. The matching was checked against USGS
+  aerial photos there (Commons and fountain within ~3 m), so don't "fix" reports
+  like that by moving `GEO_POINTS`.
 - Anything new that moves the map on the user's behalf must call
   `stopFollowing()`, or the next GPS fix will pull the map back to the dot.
 - Testing needs https or `localhost`; browser dev tools can fake a position.

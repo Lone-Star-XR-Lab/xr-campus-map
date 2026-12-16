@@ -579,6 +579,11 @@
   const CAMPUS_MARGIN_M = 100;      // farther than this from every point = off campus
   const MAX_ACCURACY_M = 150;       // vaguer than this covers most of campus, so don't show a dot
   const ROUGH_ACCURACY_M = 25;      // vaguer than this gets a "rough" warning
+  // Phones report a radius that's right only about 2 times in 3, and on campus
+  // it has left out people standing in a hall. Show a wider one, plus a few
+  // meters for the map matching itself.
+  const ACCURACY_MARGIN = 2;
+  const MAP_ERROR_M = 5;
   const FIX_STALE_MS = 20000;
   const LOCATE_ZOOM = 2.5;
 
@@ -687,17 +692,18 @@
       setLocateStatus('Your phone only has a vague location. Try near a window or outside, and check that precise location is on.');
       return;
     }
-    const spot = locateOnMap(latitude, longitude, accuracy);
+    const shownRadius = accuracy * ACCURACY_MARGIN + MAP_ERROR_M;
+    const spot = locateOnMap(latitude, longitude, shownRadius);
     if (!spot) {
       clearMyLocation();
       setLocateStatus("You don't seem to be on campus, so your location isn't on this map.");
       return;
     }
     myLocation = { ...spot, accuracy, time: now };
-    const feet = Math.max(10, Math.round(accuracy * 3.281 / 10) * 10);
+    const feet = Math.max(10, Math.round(shownRadius * 3.281 / 10) * 10);
     setLocateStatus(accuracy > ROUGH_ACCURACY_M
-      ? `Rough location, within about ${feet} ft. Choose your floor above.`
-      : `Within about ${feet} ft. Choose your floor above.`);
+      ? `Rough location, could be ${feet} ft off. Choose your floor above.`
+      : `Could be ${feet} ft off, or more indoors. Choose your floor above.`);
     if (followingDot) { centerOnMyLocation(); } else { updateLocationDot(); }
   }
 
