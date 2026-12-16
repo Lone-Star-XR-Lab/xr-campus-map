@@ -56,6 +56,7 @@
 
   function setZoom(newScale, cx, cy) {
     newScale = clamp(newScale, minScale, maxScale);
+    if (followingDot && dot) { scale = newScale; zoomToDot = false; centerOnDot(); return; }
     const ratio = newScale / scale;
     panX = cx - (cx - panX) * ratio;
     panY = cy - (cy - panY) * ratio;
@@ -168,7 +169,7 @@
       if (afterLoad) { afterLoad(); }
       else if (prevState) { restoreViewState(prevState); }
       else { fitToStage(); }
-      if (followingDot && myLocation) { centerOnMyLocation(); }
+      if (followingDot && dot) { centerOnDot(); }
     };
     img.src = FLOORS[n].image;
   }
@@ -573,6 +574,7 @@
   // whichever floor is open. The position is never stored or sent anywhere.
   const locateBtn = document.getElementById('locate-btn');
   const locateStatus = document.getElementById('locate-status');
+  const locateFix = document.getElementById('locate-fix');
   const locateStatusText = document.getElementById('locate-status-text');
   const locationDot = document.getElementById('location-dot');
   const locationAccuracy = document.getElementById('location-accuracy');
@@ -588,12 +590,30 @@
   const ACCURACY_MARGIN = 2;
   const MAP_ERROR_M = 5;
   const FIX_STALE_MS = 20000;
+  const BAD_READING_GRACE_MS = 4000; // keep the dot this long through unusable readings
+  const WALK_SPREAD_M = 3;          // higher = the dot reacts faster but jitters more
+  const GLIDE_MS = 250;
+  const ANCHOR_RX = 0.02;           // small circle for a known spot, as a fraction of map width (about 7 m)
+  const ANCHOR_SETTLE_MS = 6000;
+  const ANCHOR_MAX_MS = 5 * 60 * 1000;
+  const DRIFT_FADE_MS = 30000;
+  const SIGN_FRESH_MS = 3 * 60 * 1000;
+  const SIGN_MAX_GAP_M = 60;
   const LOCATE_ZOOM = 2.5;
 
   let locateWatchId = null;
-  let myLocation = null;            // { fx, fy, rx, accuracy, time } or null
-  // While following, the map stays centered on the dot as it moves. Moving the
-  // map by hand or picking a room ends that; tapping the button resumes it.
+  let fix = null;                   // blended GPS estimate: { e, n, variance, accuracy, time }, in meters
+  let anchor = null;                // known spot the dot is holding on to (see setAnchor)
+  let drift = null;                 // fading correction after leaving a known spot
+  let dotTarget = null, dot = null; // { fx, fy, rx }: where the dot should be, and where it's drawn now
+  let glideFrame = 0, glideTime = 0;
+  let problem = null;               // why there's no fix: 'vague', 'away', 'none' or null
+  let loseTimer = null;
+  let correcting = false;           // waiting for a tap on the map to say "I'm actually here"
+  let signPending = false;          // page was opened from a sign's code that hasn't been used yet
+  // While following, the map stays centered on the dot as it moves, including
+  // while zooming. Dragging the map or picking a room ends that; tapping the
+  // button resumes it.
   let followingDot = false;
   let zoomToDot = false;            // zoom in too, the next time the map centers on the dot
 
@@ -631,131 +651,297 @@
   }
 
   // Returns the spot on the map plus the accuracy circle's radius as a fraction
-  // of the map's width, or null when the position isn't on campus.
-  function locateOnMap(lat, lon, accuracy) {
-    const { e, n } = toMeters(lat, lon);
+  // of the map's width, or null when the position isn't on campus. Takes meters
+  // from toMeters().
+  function locateOnMap(e, n, radius) {
     const nearest = Math.min(...geoPoints.map((p) => Math.hypot(p.e - e, p.n - n)));
     const { fx, fy } = projectToMap(e, n);
     if (nearest > CAMPUS_MARGIN_M || fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
     // The map's scale varies, so measure it over the circle itself.
-    const aspect = img.naturalHeight / img.naturalWidth || 3300 / 2550;
-    const reach = [[accuracy, 0], [-accuracy, 0], [0, accuracy], [0, -accuracy]].map(([de, dn]) => {
+    const reach = [[radius, 0], [-radius, 0], [0, radius], [0, -radius]].map(([de, dn]) => {
       const q = projectToMap(e + de, n + dn);
-      return Math.hypot(q.fx - fx, (q.fy - fy) * aspect);
+      return Math.hypot(q.fx - fx, (q.fy - fy) * mapAspect());
     });
     return { fx, fy, rx: reach.reduce((a, b) => a + b, 0) / reach.length };
   }
 
+  const mapAspect = () => img.naturalHeight / img.naturalWidth || 3300 / 2550;
+  const shownRadius = () => fix.accuracy * ACCURACY_MARGIN + MAP_ERROR_M;
+
+  // Each reading pulls the estimate toward it by an amount that depends on how
+  // precise it is and how long ago the last one was (a simple Kalman filter).
+  // A vague reading nudges the dot; a precise one, or one after a gap, moves it
+  // most of the way.
+  function blendReading(e, n, accuracy, now) {
+    const noise = Math.max(accuracy, 3) ** 2;
+    if (!fix) { fix = { e, n, variance: noise, accuracy, time: now }; return; }
+    const seconds = (now - fix.time) / 1000;
+    const variance = fix.variance + seconds * WALK_SPREAD_M ** 2;
+    const pull = variance / (variance + noise);
+    fix = {
+      e: fix.e + pull * (e - fix.e),
+      n: fix.n + pull * (n - fix.n),
+      variance: (1 - pull) * variance,
+      // The circle follows what the phone reports. GPS errors persist from one
+      // reading to the next, so averaging them doesn't earn a smaller circle.
+      accuracy: fix.accuracy + (accuracy - fix.accuracy) * (1 - Math.exp(-seconds / 3)),
+      time: now
+    };
+  }
+
+  // --- Known spots ---
+  // A scanned sign, or the student tapping where they really are, beats GPS. The
+  // dot stays on that spot until GPS has moved far enough to mean walking, then
+  // carries on from there. "drift" is the gap between the known spot and GPS at
+  // that moment; it fades out so the dot eases back to plain GPS, not jumps.
+  function setAnchor(fx, fy, source) {
+    anchor = { fx, fy, source, setAt: Date.now(), ref: fix && { e: fix.e, n: fix.n }, settledAt: Date.now() + ANCHOR_SETTLE_MS };
+    drift = null;
+  }
+
+  function checkAnchor(now) {
+    // GPS often shifts for the first few seconds without anyone moving, so keep
+    // updating the starting point until it settles.
+    if (!anchor.ref || now < anchor.settledAt) {
+      if (!anchor.ref) { anchor.settledAt = now + ANCHOR_SETTLE_MS; }
+      anchor.ref = { e: fix.e, n: fix.n };
+      return;
+    }
+    const walked = Math.hypot(fix.e - anchor.ref.e, fix.n - anchor.ref.n);
+    if (walked < clamp(fix.accuracy * 0.75, 10, 25) && now - anchor.setAt < ANCHOR_MAX_MS) return;
+    const from = projectToMap(anchor.ref.e, anchor.ref.n);
+    drift = { dx: anchor.fx - from.fx, dy: anchor.fy - from.fy, time: now };
+    anchor = null;
+  }
+
+  // The sign's link may be from earlier, so only trust it soon after the page
+  // opened, and only if GPS roughly agrees.
+  function useScannedSign() {
+    const pin = signPending && pinFromLink();
+    signPending = false;
+    const spot = pin && locateOnMap(fix.e, fix.n, shownRadius());
+    if (!spot) return;
+    const apart = Math.hypot(pin.fx - spot.fx, (pin.fy - spot.fy) * mapAspect()) * shownRadius() / spot.rx;
+    if (apart <= Math.max(SIGN_MAX_GAP_M, shownRadius())) { setAnchor(pin.fx, pin.fy, 'sign'); }
+  }
+
+  function whereToShow() {
+    if (anchor) return { fx: anchor.fx, fy: anchor.fy, rx: ANCHOR_RX };
+    const spot = fix && locateOnMap(fix.e, fix.n, shownRadius());
+    if (spot && drift) {
+      const left = Math.exp(-(Date.now() - drift.time) / DRIFT_FADE_MS);
+      spot.fx = clamp(spot.fx + drift.dx * left, 0, 1);
+      spot.fy = clamp(spot.fy + drift.dy * left, 0, 1);
+      if (left < 0.02) { drift = null; }
+    }
+    return spot;
+  }
+
+  // --- Drawing the dot ---
+  // Readings arrive about once a second, so the dot glides to each new one.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function moveDot() {
+    dotTarget = whereToShow();
+    if (!dotTarget || !dot || !mapReady || reducedMotion.matches) {
+      dot = dotTarget && { ...dotTarget };
+      drawDot();
+    } else if (!glideFrame) {
+      glideTime = performance.now();
+      glideFrame = requestAnimationFrame(glide);
+    }
+  }
+
+  function glide(now) {
+    glideFrame = 0;
+    if (!dot || !dotTarget) return;
+    const k = 1 - Math.exp(-Math.max(now - glideTime, 0) / GLIDE_MS);
+    glideTime = now;
+    const px = img.naturalWidth * scale;
+    ['fx', 'fy', 'rx'].forEach((key) => { dot[key] += (dotTarget[key] - dot[key]) * k; });
+    const left = Math.max(...['fx', 'fy', 'rx'].map((key) => Math.abs(dotTarget[key] - dot[key]))) * px;
+    if (left < 0.3) { dot = { ...dotTarget }; } else { glideFrame = requestAnimationFrame(glide); }
+    drawDot();
+  }
+
+  function drawDot() {
+    if (followingDot && dot) { centerOnDot(); } else { updateLocationDot(); }
+  }
+
   function updateLocationDot() {
-    const show = !!myLocation && mapReady;
+    const show = !!dot && mapReady;
     locationDot.classList.toggle('hidden', !show);
     locationAccuracy.classList.toggle('hidden', !show);
     if (!show) return;
-    const x = (panX + myLocation.fx * img.naturalWidth * scale) + 'px';
-    const y = (panY + myLocation.fy * img.naturalHeight * scale) + 'px';
+    const x = (panX + dot.fx * img.naturalWidth * scale) + 'px';
+    const y = (panY + dot.fy * img.naturalHeight * scale) + 'px';
     locationDot.style.left = x;
     locationDot.style.top = y;
     locationAccuracy.style.left = x;
     locationAccuracy.style.top = y;
-    locationAccuracy.style.width = locationAccuracy.style.height = (2 * myLocation.rx * img.naturalWidth * scale) + 'px';
+    locationAccuracy.style.width = locationAccuracy.style.height = (2 * dot.rx * img.naturalWidth * scale) + 'px';
   }
 
-  function centerOnMyLocation() {
+  // --- Following ---
+  function centerOnDot() {
     if (!mapReady) return; // loadFloor() does it once the image is in
     updateScaleLimits();
     if (zoomToDot) { scale = clamp(Math.max(scale, minScale * LOCATE_ZOOM), minScale, maxScale); }
     zoomToDot = false;
-    panX = stage.clientWidth / 2 - myLocation.fx * img.naturalWidth * scale;
-    panY = stage.clientHeight / 2 - myLocation.fy * img.naturalHeight * scale;
+    panX = stage.clientWidth / 2 - dot.fx * img.naturalWidth * scale;
+    panY = stage.clientHeight / 2 - dot.fy * img.naturalHeight * scale;
     applyTransform();
   }
 
-  function setLocateStatus(text) {
+  function setFollowing(on) {
+    if (followingDot === on) return;
+    followingDot = on;
+    renderLocateButton();
+  }
+
+  function followDot() {
+    setFollowing(true);
+    zoomToDot = true;
+    if (dot) { centerOnDot(); }
+  }
+
+  function stopFollowing() { setFollowing(false); }
+
+  function renderLocateButton() {
+    const on = locateWatchId !== null;
+    locateBtn.classList.toggle('on', on);
+    locateBtn.classList.toggle('following', on && followingDot);
+    locateBtn.setAttribute('aria-pressed', on && followingDot);
+    locateBtn.setAttribute('aria-label', on ? 'Follow my location' : 'Show my location');
+  }
+
+  // --- Status message ---
+  function setLocateStatus(text, canCorrect) {
     // Only on a real change, so screen readers don't repeat it on every fix.
     if (locateStatusText.textContent !== text) { locateStatusText.textContent = text; }
     locateStatus.classList.toggle('hidden', !text);
+    locateFix.classList.toggle('hidden', !canCorrect);
+    locateFix.textContent = correcting ? 'Cancel' : "I'm actually here";
   }
 
-  function clearMyLocation() {
-    myLocation = null;
-    updateLocationDot();
+  function showLocateStatus() {
+    if (locateWatchId === null) return;
+    if (correcting) {
+      setLocateStatus('Tap the map where you really are. Choose your floor first.', true);
+    } else if (anchor) {
+      setLocateStatus(anchor.source === 'sign'
+        ? 'Starting from the sign you scanned. The dot moves as you walk away.'
+        : 'Set to the spot you tapped. The dot moves as you walk away.', true);
+    } else if (fix) {
+      const feet = Math.max(10, Math.round(shownRadius() * 3.281 / 10) * 10);
+      setLocateStatus(fix.accuracy > ROUGH_ACCURACY_M
+        ? `Rough location, could be ${feet} ft off. Choose your floor above.`
+        : `Could be ${feet} ft off, or more indoors. Choose your floor above.`, true);
+    } else if (problem === 'away') {
+      setLocateStatus("You don't seem to be on campus, so your location isn't on this map.", false);
+    } else if (problem === 'vague') {
+      setLocateStatus('Your phone only has a vague location. Try near a window or outside, and check that precise location is on.', true);
+    } else if (problem === 'none') {
+      setLocateStatus("Can't find your location yet. Still trying. It works best near a window or outside.", true);
+    } else {
+      setLocateStatus('Finding your location…', false);
+    }
+  }
+
+  // --- "I'm actually here" ---
+  function setCorrecting(on) {
+    correcting = on;
+    if (on) { stopFollowing(); }
+    showLocateStatus();
+  }
+
+  function correctLocation(fx, fy) {
+    setAnchor(fx, fy, 'tap');
+    hideRoomCard();
+    signPending = false;
+    setCorrecting(false);
+    setFollowing(true);
+    moveDot();
+  }
+
+  locateFix.addEventListener('click', () => setCorrecting(!correcting));
+
+  // --- Readings from the phone ---
+  function loseFix(reason) {
+    clearTimeout(loseTimer);
+    loseTimer = null;
+    problem = reason;
+    fix = null;
+    drift = null;
+    if (reason === 'away') { anchor = null; signPending = false; correcting = false; }
+    moveDot();
+    showLocateStatus();
   }
 
   function onLocationFix({ coords }) {
     if (locateWatchId === null) return; // a late fix after stopping
-    const { latitude, longitude, accuracy } = coords;
-    const now = Date.now();
-    // Indoors, phones mix in occasional wild guesses. Keep a recent good fix
-    // over a much vaguer one.
-    if (myLocation && accuracy > myLocation.accuracy * 2 && accuracy > ROUGH_ACCURACY_M &&
-        now - myLocation.time < FIX_STALE_MS) return;
-
-    if (accuracy > MAX_ACCURACY_M) {
-      clearMyLocation();
-      setLocateStatus('Your phone only has a vague location. Try near a window or outside, and check that precise location is on.');
+    const { e, n } = toMeters(coords.latitude, coords.longitude);
+    const accuracy = coords.accuracy, now = Date.now();
+    const reason = accuracy > MAX_ACCURACY_M ? 'vague' : (locateOnMap(e, n, accuracy) ? null : 'away');
+    if (reason) {
+      // One bad reading shouldn't wipe out a good dot, but don't hold on for long.
+      if (!fix) { loseFix(reason); }
+      else if (!loseTimer) { loseTimer = setTimeout(() => loseFix(reason), BAD_READING_GRACE_MS); }
       return;
     }
-    const shownRadius = accuracy * ACCURACY_MARGIN + MAP_ERROR_M;
-    const spot = locateOnMap(latitude, longitude, shownRadius);
-    if (!spot) {
-      clearMyLocation();
-      setLocateStatus("You don't seem to be on campus, so your location isn't on this map.");
-      return;
-    }
-    myLocation = { ...spot, accuracy, time: now };
-    const feet = Math.max(10, Math.round(shownRadius * 3.281 / 10) * 10);
-    setLocateStatus(accuracy > ROUGH_ACCURACY_M
-      ? `Rough location, could be ${feet} ft off. Choose your floor above.`
-      : `Could be ${feet} ft off, or more indoors. Choose your floor above.`);
-    if (followingDot) { centerOnMyLocation(); } else { updateLocationDot(); }
+    clearTimeout(loseTimer);
+    loseTimer = null;
+    problem = null;
+    blendReading(e, n, accuracy, now);
+    if (signPending) { useScannedSign(); }
+    if (anchor) { checkAnchor(now); }
+    moveDot();
+    showLocateStatus();
   }
 
   function onLocationError(err) {
     if (locateWatchId === null) return;
     if (err.code === err.PERMISSION_DENIED) {
       stopLocating();
-      setLocateStatus("Location is turned off for this site. Allow it in your browser's settings, then try again.");
+      setLocateStatus("Location is turned off for this site. Allow it in your browser's settings, then try again.", false);
       return;
     }
     // The watch keeps trying by itself; just don't leave an old dot up.
-    if (myLocation && Date.now() - myLocation.time < FIX_STALE_MS) return;
-    clearMyLocation();
-    setLocateStatus("Can't find your location yet. Still trying. It works best near a window or outside.");
+    if (fix && Date.now() - fix.time < FIX_STALE_MS) return;
+    loseFix('none');
   }
-
-  function followDot() {
-    followingDot = zoomToDot = true;
-    if (myLocation) { centerOnMyLocation(); }
-  }
-
-  function stopFollowing() { followingDot = false; }
 
   function startLocating() {
-    followDot();
     hint.classList.add('hidden');
-    setLocateStatus('Finding your location…');
-    locateBtn.classList.add('on');
-    locateBtn.setAttribute('aria-pressed', 'true');
+    signPending = !!pinFromLink() && performance.now() < SIGN_FRESH_MS;
     locateWatchId = navigator.geolocation.watchPosition(onLocationFix, onLocationError,
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    followDot();
+    renderLocateButton();
+    showLocateStatus();
     updateYouAreHereMarker();
   }
 
   function stopLocating() {
     if (locateWatchId !== null) { navigator.geolocation.clearWatch(locateWatchId); }
     locateWatchId = null;
+    clearTimeout(loseTimer);
+    loseTimer = null;
+    fix = anchor = drift = problem = null;
+    correcting = signPending = zoomToDot = false;
     stopFollowing();
-    clearMyLocation();
-    setLocateStatus('');
-    locateBtn.classList.remove('on');
-    locateBtn.setAttribute('aria-pressed', 'false');
+    moveDot();
+    setLocateStatus('', false);
+    renderLocateButton();
     updateYouAreHereMarker();
   }
 
-  // First tap starts; later taps bring the dot back to the middle. The status
-  // message's X stops it.
+  // First tap starts; later taps bring the map back to the dot and follow it.
+  // The status message's X stops it.
   locateBtn.addEventListener('click', () => {
-    if (locateWatchId === null) { startLocating(); } else { followDot(); }
+    if (locateWatchId === null) { startLocating(); return; }
+    if (correcting) { setCorrecting(false); }
+    followDot();
   });
   document.getElementById('locate-stop').addEventListener('click', stopLocating);
 
@@ -830,6 +1016,8 @@
     }
     if (fracX < 0 || fracX > 1 || fracY < 0 || fracY > 1) return;
 
+    if (correcting) { correctLocation(fracX, fracY); return; }
+
     const match = findNearestLegendItem(fracX, fracY);
     if (match && match.dist <= MAP_TAP_TOLERANCE_PX) {
       pingAt(match.item[2], match.item[3]);
@@ -861,7 +1049,6 @@
   // --- Wheel zoom ---
   stage.addEventListener('wheel', (e) => {
     e.preventDefault();
-    stopFollowing();
     const rect = stage.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
     const delta = -e.deltaY * 0.0015;
@@ -874,6 +1061,7 @@
   let lastTap = null;    // previous completed tap, for double-tap detection
   const TAP_MAX_MOVE_PX = 10;
   const TAP_MAX_MS = 300;
+  const FOLLOW_SLIP_PX = 24;
   const DOUBLE_TAP_MS = 300;
   const DOUBLE_TAP_MAX_DIST_PX = 40;
 
@@ -913,8 +1101,13 @@
     if (tapStart && Math.hypot(e.touches[0].clientX - tapStart.x, e.touches[0].clientY - tapStart.y) > TAP_MAX_MOVE_PX) {
       tapStart = null;
     }
-    if (!tapStart) { stopFollowing(); }
     if (touchState.mode === 'pan' && e.touches.length === 1) {
+      // While following, ignore small slips so a pinch (or lifting one finger
+      // after it) doesn't end it; only a real drag does.
+      if (followingDot) {
+        if (Math.hypot(e.touches[0].clientX - touchState.x, e.touches[0].clientY - touchState.y) <= FOLLOW_SLIP_PX) return;
+        stopFollowing();
+      }
       const dx = e.touches[0].clientX - touchState.x;
       const dy = e.touches[0].clientY - touchState.y;
       panX += dx; panY += dy;

@@ -159,6 +159,13 @@ transform.
   while the person was inside a hall. The matching was checked against USGS
   aerial photos there (Commons and fountain within ~3 m), so don't "fix" reports
   like that by moving `GEO_POINTS`.
+- Readings go through `blendReading()` (a small Kalman filter) and the dot then
+  glides to the result. `WALK_SPREAD_M` trades quick reactions for jitter.
+- `setAnchor()` holds the dot on a known spot: a tap on "I'm actually here", or
+  the sign that was just scanned. `checkAnchor()` lets go once GPS has moved far
+  enough to mean walking. Anchors live in memory only, never `localStorage`.
+- While following, `setZoom()` always zooms around the dot, so every zoom path
+  (buttons, pinch, wheel) keeps it centered.
 - Anything new that moves the map on the user's behalf must call
   `stopFollowing()`, or the next GPS fix will pull the map back to the dot.
 - Testing needs https or `localhost`; browser dev tools can fake a position.

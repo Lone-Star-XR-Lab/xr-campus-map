@@ -70,12 +70,15 @@
     </div>
 
     <div id="locate-status" class="hidden">
-      <span id="locate-status-text" role="status"></span>
+      <div id="locate-status-body">
+        <span id="locate-status-text" role="status"></span>
+        <button id="locate-fix" class="hidden">I'm actually here</button>
+      </div>
       <button id="locate-stop" aria-label="Stop showing my location">&times;</button>
     </div>
 
     <div id="controls">
-      <button class="ctrl-btn hidden" id="locate-btn" aria-label="Show my location" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+      <button class="ctrl-btn hidden" id="locate-btn" aria-label="Show my location" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg><span id="locate-btn-label">Follow me</span></button>
       <button class="ctrl-btn" id="zoom-in" aria-label="Zoom in">+</button>
       <button class="ctrl-btn" id="zoom-out" aria-label="Zoom out">&minus;</button>
       <button class="ctrl-btn" id="zoom-reset" aria-label="Reset view">&#8634;</button>

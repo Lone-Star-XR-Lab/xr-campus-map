@@ -676,13 +676,25 @@ body.sidebar-collapsed #sidebar-toggle {
   /* The sidebar now overlays from the left on mobile, so these move to the
      right edge of the map to stay reachable while the legend is open. */
   #controls {
+    align-items: flex-end;
     bottom: max(16px, env(safe-area-inset-bottom));
     left: auto;
     right: max(14px, env(safe-area-inset-right));
     gap: 8px;
   }
   #locate-btn:not(.hidden) { display: flex; }
-  #locate-btn.on { background: var(--accent); }
+  /* Three looks: off, following (blue), and on but not following ("Follow me"). */
+  #locate-btn.following { background: var(--accent); }
+  #locate-btn-label { display: none; }
+  #locate-btn.on:not(.following) {
+    width: auto;
+    align-self: flex-end;
+    gap: 8px;
+    padding: 0 16px 0 11px;
+    border-radius: 999px;
+  }
+  #locate-btn.on:not(.following) svg { color: #8db4ff; }
+  #locate-btn.on:not(.following) #locate-btn-label { display: inline; font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
   #location-dot:not(.hidden), #location-accuracy:not(.hidden) { display: block; }
   #locate-status:not(.hidden) { display: flex; }
   #locate-status {
@@ -701,7 +713,21 @@ body.sidebar-collapsed #sidebar-toggle {
     font-size: 0.88rem;
     line-height: 1.35;
   }
-  #locate-status-text { padding: 8px 0; }
+  #locate-status-body { padding: 10px 0; }
+  #locate-status-text { display: block; }
+  #locate-fix {
+    min-height: 40px;
+    margin-top: 8px;
+    padding: 0 14px;
+    border: 1px solid rgba(255,255,255,0.25);
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #locate-fix.hidden { display: none; }
   #locate-stop {
     flex: 0 0 44px;
     height: 44px;

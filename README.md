@@ -61,8 +61,11 @@ Then visit `http://localhost:8765/`. (On Windows the command is usually
   code are hidden, since they only make sense on a kiosk.
 - **Live location (phones only)** — the target button above **+** shows the
   phone's own GPS position as a blue dot, with a circle for how far off it
-  could be. The map follows the dot until you move the map; tap the button to
-  catch up again, or the **×** to stop. Indoors it's a "which part of campus"
+  could be. The map stays centered on the dot as you walk, even while you zoom.
+  Dragging the map or picking a room stops that; tap **Follow me** to catch up
+  again, or the **×** to turn location off. If the dot is wrong, tap **I'm
+  actually here** and then your real spot. Right after scanning a sign, the dot
+  starts from that sign. Indoors it's a "which part of campus"
   guide, not room-level, and it can't tell which floor you're on. The position
   stays on the phone: the site never stores or sends it.
 - **QR code** — a "scan to open on your phone" code in the bottom-right of
@@ -209,6 +212,8 @@ least one iPhone (Safari) and one Android phone (Chrome) and confirm:
 - [ ] On campus, the target button asks for permission and shows the blue dot.
       Walk between a few known spots, outside and inside, and check that the
       circle covers where you really are. Saying no shows a clear message.
+- [ ] With location on, pinching keeps the dot centered, dragging shows **Follow
+      me**, and **I'm actually here** moves the dot to where you tap.
 - [ ] Scanning the kiosk's QR code opens the map on cellular data, not just
       campus Wi-Fi.
 
