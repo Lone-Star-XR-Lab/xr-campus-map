@@ -76,6 +76,7 @@ Then visit `http://localhost:8765/`. (On Windows the command is usually
 
 ```
 index.html          Page markup only
+sign.html            Printable sign page (with css/sign.css and js/sign.js)
 css/styles.css       All styling
 js/floors-data.js    Room directory + legend data + marker coordinates (edit this to change room listings)
 js/geo-data.js       Points that match GPS positions to the map image (data from OpenStreetMap)
@@ -148,7 +149,7 @@ Once a change is pushed, students can see it within a few minutes, so run
 through the phone checklist at the end of this file. To take the site down,
 go to the repo's **Settings → Pages** on GitHub and unpublish it.
 
-## Making QR codes for printed signs
+## Making printed signs
 
 You can put a sign anywhere (an entrance, an elevator) with a code that shows
 students that exact spot. Use your own computer, **not a kiosk**, since this
@@ -158,11 +159,17 @@ changes the pin on whatever device you use:
    times quickly.
 2. Pick the floor, click **Set "You Are Here"**, then click where the sign
    will hang.
-3. Click **Download QR code**. The file is named after the nearest room or
+3. Click **Make a printable sign**. A letter-size sign opens with the code, a
+   map of that spot and the location name. Fix the name if needed, then click
+   **Print or save as PDF**. With no pin set, you get a general sign that just
+   opens the map.
+
+   To use the code in your own design instead, click **Download QR code**. The
+   file is named after the nearest room or
    place, e.g. `campus-map-qr-1st-floor-near-cashier-c120.png`.
 4. For the next sign, click **Change** and repeat. Click **Clear** when done.
 
-Print codes at least 1.5 inches wide, black on white, keep the white border,
+If you make your own sign, print codes at least 1.5 inches wide, black on white, keep the white border,
 and scan each one before hanging it. Printed codes stop working if the site's
 address changes, and will point to the wrong spot if a sign is moved or the
 map images are replaced with a different crop.

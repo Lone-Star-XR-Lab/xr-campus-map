@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Campus map sign</title>
+<link rel="stylesheet" href="css/sign.css">
+</head>
+<body>
+
+<!-- Shown on screen only, never printed -->
+<form id="toolbar">
+  <label for="place-input">Location name on the sign</label>
+  <input id="place-input" type="text" maxlength="40" autocomplete="off">
+  <button type="submit">Print or save as PDF</button>
+  <p id="toolbar-note">Letter size, color. In the print window, keep the scale at 100%. Scan the printed code before hanging it.</p>
+</form>
+
+<main id="sign">
+  <header>
+    <div id="pitch">
+      <p id="campus">LSC-Tomball</p>
+      <h1>Scan for<br>the campus<br>map</h1>
+      <p id="about">Find classrooms, offices and places on both floors. No app needed.</p>
+    </div>
+    <div id="code">
+      <div id="code-img"></div>
+      <p>Point your phone&rsquo;s camera here</p>
+    </div>
+  </header>
+  <p id="place"><strong>You are here</strong><span id="place-name"></span></p>
+  <div id="map">
+    <img id="map-img" alt="">
+    <div id="pin"></div>
+  </div>
+  <p id="address"></p>
+</main>
+
+<script src="js/vendor/qrcode.js"></script>
+<script src="js/floors-data.js"></script>
+<script src="js/sign.js"></script>
+</body>
+</html>

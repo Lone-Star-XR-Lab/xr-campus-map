@@ -554,7 +554,10 @@
     if (!placingMode) {
       sidebarFooter.insertAdjacentHTML('beforeend', isLocalCopy()
         ? '<div class="yah-note">To download a QR code, open the live website. A code made here would only work on this computer.</div>'
-        : '<button class="yah-btn" id="qr-download-btn">Download QR code</button>');
+        : '<button class="yah-btn" id="sign-btn">Make a printable sign</button>' +
+          '<button class="yah-btn" id="qr-download-btn">Download QR code</button>');
+      const signBtn = document.getElementById('sign-btn');
+      if (signBtn) signBtn.addEventListener('click', openSign);
       const downloadBtn = document.getElementById('qr-download-btn');
       if (downloadBtn) downloadBtn.addEventListener('click', downloadQrCode);
     }
@@ -1066,6 +1069,11 @@
     const nearest = FLOORS[floor].sections.flatMap((s) => s.items)
       .reduce((a, b) => (distance(b) < distance(a) ? b : a));
     return `campus-map-qr-${searchWords(`${FLOORS[floor].label} near ${nearest[1]}`).join('-')}.png`;
+  }
+
+  // sign.html reads the pin from the same link parameter the QR codes use.
+  function openSign() {
+    window.open(new URL('sign.html' + new URL(linkWithPin(youAreHere)).search, window.location.href), '_blank');
   }
 
   function downloadQrCode() {

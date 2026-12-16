@@ -16,6 +16,7 @@ it can be opened directly in a browser or dropped on a kiosk with zero setup.
 
 ```
 index.html          Markup only. Don't add inline <style> or <script> blocks here.
+sign.html            Printable letter-size sign, with css/sign.css and js/sign.js. Opened from the admin controls.
 css/styles.css       All CSS lives here.
 js/floors-data.js    The FLOORS data object (rooms, icons, marker coordinates). Loaded before app.js.
 js/geo-data.js       GEO_POINTS: lat/long <-> map image matching points for live location. Loaded before app.js.
@@ -114,6 +115,10 @@ A kiosk's QR code hands its pin to a phone through the link:
 a link wins over a saved one and is never written to `localStorage`, so each
 scan shows only the kiosk that was scanned. Printed codes depend on this
 format and on the map's crop: changing either breaks or shifts them.
+
+`sign.html` takes the same `here` parameter, and `js/sign.js` builds its QR link
+in the same format, so keep the two in step. It is sized in inches for US Letter;
+check changes by saving a PDF (it must stay one page), not just on screen.
 
 Same pattern (per-device `localStorage`, no backend) is the right default
 for any future per-display settings (e.g. a saved default floor, display
