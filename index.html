@@ -36,8 +36,10 @@
     <div id="viewport">
       <img id="map-img" src="assets/floor1.jpg" alt="Campus map" draggable="false">
     </div>
+    <div id="location-accuracy" class="hidden" aria-hidden="true"></div>
+    <div id="location-dot" class="hidden" aria-hidden="true"></div>
     <div id="you-are-here-marker" class="hidden" aria-hidden="true">
-      <div class="yah-label">You Are Here</div>
+      <div class="yah-label" id="yah-label">You Are Here</div>
       <div class="yah-dot"></div>
     </div>
 
@@ -67,7 +69,13 @@
       <button id="room-card-close" aria-label="Dismiss">&times;</button>
     </div>
 
+    <div id="locate-status" class="hidden">
+      <span id="locate-status-text" role="status"></span>
+      <button id="locate-stop" aria-label="Stop showing my location">&times;</button>
+    </div>
+
     <div id="controls">
+      <button class="ctrl-btn hidden" id="locate-btn" aria-label="Show my location" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
       <button class="ctrl-btn" id="zoom-in" aria-label="Zoom in">+</button>
       <button class="ctrl-btn" id="zoom-out" aria-label="Zoom out">&minus;</button>
       <button class="ctrl-btn" id="zoom-reset" aria-label="Reset view">&#8634;</button>
@@ -85,6 +93,7 @@
 
 <script src="js/vendor/qrcode.js"></script>
 <script src="js/floors-data.js"></script>
+<script src="js/geo-data.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

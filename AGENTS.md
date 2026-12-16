@@ -5,7 +5,7 @@ Guidance for AI coding agents working in this repo.
 ## What this is
 
 A static HTML/CSS/JS campus map viewer (`index.html` + `css/styles.css` +
-`js/app.js` + `js/floors-data.js`). No build step, no package.json, no
+`js/app.js` + `js/floors-data.js` + `js/geo-data.js`). No build step, no package.json, no
 framework, no npm dependencies. The one exception is `js/vendor/qrcode.js`,
 a vendored (copy-pasted, not npm-installed) third-party library — see
 "Vendored third-party code" below. Keep the no-build-step property intact
@@ -18,6 +18,7 @@ it can be opened directly in a browser or dropped on a kiosk with zero setup.
 index.html          Markup only. Don't add inline <style> or <script> blocks here.
 css/styles.css       All CSS lives here.
 js/floors-data.js    The FLOORS data object (rooms, icons, marker coordinates). Loaded before app.js.
+js/geo-data.js       GEO_POINTS: lat/long <-> map image matching points for live location. Loaded before app.js.
 js/app.js            All viewer logic: pan/zoom math, floor switching, legend rendering, touch/mouse handling, QR code.
 js/vendor/qrcode.js  Vendored third-party QR generator. Don't hand-edit -- see "Vendored third-party code".
 assets/              Web-sized images the page actually loads (floor1.jpg, floor2.jpg). Keep these small (~1-2MB each).
@@ -129,6 +130,29 @@ not to secure it. Don't upgrade this to real auth unless the user asks —
 that's a different, heavier feature (needs a real login and probably a
 backend, since anything client-side-only is inherently bypassable).
 
+## Live location (GPS)
+
+Phone layout only (search `projectToMap` in `js/app.js`). `GEO_POINTS` rows are
+`[lat, lon, fracX, fracY, name]`. The artwork isn't to scale: a single affine fit
+is ~10 m off at best and ~95 m off at Vet Tech, so `projectToMap()` fits a
+separate distance-weighted affine for every position. Don't simplify it to one
+transform.
+
+- Matching points land within ~5 m. Between them expect ~5 m in and around the
+  buildings and more out by the ring road, where the art is most distorted.
+- To re-measure after a map change: get the building corners from OpenStreetMap
+  (`https://api.openstreetmap.org/api/0.6/map.json?bbox=-95.6485,30.1050,-95.6395,30.1195`),
+  match them to the new image, then draw the OSM outlines through
+  `projectToMap()` over the image to check. The map's "up" is about 16 degrees
+  off true north, despite its compass.
+- Keep the "OpenStreetMap contributors" credit in the legend; its license
+  requires it.
+- Never store or send the position, and keep the accuracy circle: indoor GPS is
+  often 20-50 m off and has no usable floor information.
+- Anything new that moves the map on the user's behalf must call
+  `stopFollowing()`, or the next GPS fix will pull the map back to the dot.
+- Testing needs https or `localhost`; browser dev tools can fake a position.
+
 ## Search
 
 `renderSearch()` in `js/app.js` shows results in `#search-results` and hides
@@ -150,7 +174,8 @@ that intentionally differs in the phone layout:
   map also shows the card rather than opening the drawer.
 - `#stage-floor-switch` duplicates the sidebar's floor buttons on the map.
   Both sets share the `.floor-btn` class; `loadFloor()` keeps them in sync.
-- Auto-cycle, the QR widget and the idle reset are kiosk-only.
+- Auto-cycle, the QR widget and the idle reset are kiosk-only. Live location is
+  phone-only, and stops if the layout changes to kiosk.
 
 Anything interactive placed inside `#stage` bubbles its events to the map's
 own handlers. Those call `isMapChrome()` to ignore it, so new floating UI must
@@ -196,7 +221,8 @@ encodes `window.location.href` (plus the `here` pin, if set) as an SVG via `qr.c
   `js/app.js` — they're handled by separate event listeners that must stay
   in sync (e.g. both call `applyTransform()`/`setZoom()`).
 - The map's floating chrome (`#hint`, `#controls`, `#autocycle-toggle`,
-  `#qr-widget`, `#you-are-here-marker`, `#stage-floor-switch`, `#room-card`,
+  `#qr-widget`, `#you-are-here-marker`, `#location-dot`, `#location-accuracy`,
+  `#locate-status`, `#stage-floor-switch`, `#room-card`,
   `#map-error`) are `position: absolute` children
   of `#stage`, not `position: fixed` children of `<body>`. That's
   deliberate: being inside `#stage` means they're automatically confined to

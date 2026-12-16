@@ -79,7 +79,7 @@ button { font-family: inherit; touch-action: manipulation; }
 #map-error.hidden { display: none; }
 
 /* Phone-layout-only elements: shown by the mobile media query below. */
-#stage-floor-switch, #room-card, .hint-phone, #sidebar-toggle-label { display: none; }
+#stage-floor-switch, #room-card, #locate-btn, #locate-status, #location-dot, #location-accuracy, .hint-phone, #sidebar-toggle-label { display: none; }
 
 /* #hint, #controls and #autocycle-toggle live inside #stage (position:absolute,
    not fixed) so they're anchored to the map area itself -- they automatically
@@ -356,6 +356,28 @@ button { font-family: inherit; touch-action: manipulation; }
   0%, 100% { box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 0 rgba(245,180,0,0.5); }
   50% { box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 12px rgba(245,180,0,0); }
 }
+
+/* ---------- Live location (phone layout only) ---------- */
+#location-dot, #location-accuracy {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+#location-dot {
+  z-index: 13;
+  width: 22px;
+  height: 22px;
+  background: #1a6dff;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+}
+#location-accuracy {
+  z-index: 11;
+  background: rgba(26,109,255,0.16);
+  border: 2px solid rgba(26,109,255,0.55);
+}
+.map-credit { font-size: 0.75rem; line-height: 1.4; color: var(--text-dim); }
 
 /* ---------- QR code (scan to open on your phone) ---------- */
 #qr-widget {
@@ -658,6 +680,36 @@ body.sidebar-collapsed #sidebar-toggle {
     left: auto;
     right: max(14px, env(safe-area-inset-right));
     gap: 8px;
+  }
+  #locate-btn:not(.hidden) { display: flex; }
+  #locate-btn.on { background: var(--accent); }
+  #location-dot:not(.hidden), #location-accuracy:not(.hidden) { display: block; }
+  #locate-status:not(.hidden) { display: flex; }
+  #locate-status {
+    position: absolute;
+    top: calc(max(14px, env(safe-area-inset-top)) + 58px);
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    width: fit-content;
+    max-width: 420px;
+    align-items: center;
+    z-index: 19;
+    padding: 0 0 0 14px;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    font-size: 0.88rem;
+    line-height: 1.35;
+  }
+  #locate-status-text { padding: 8px 0; }
+  #locate-stop {
+    flex: 0 0 44px;
+    height: 44px;
+    border: none;
+    background: none;
+    color: var(--text-dim);
+    font-size: 1.5rem;
+    cursor: pointer;
   }
   .ctrl-btn {
     width: 46px;

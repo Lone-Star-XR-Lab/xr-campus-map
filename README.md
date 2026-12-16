@@ -59,6 +59,12 @@ Then visit `http://localhost:8765/`. (On Windows the command is usually
   starts closed so the map is what you see first. Picking a room closes the
   drawer, zooms to the room, and names it in a card. Auto-cycle and the QR
   code are hidden, since they only make sense on a kiosk.
+- **Live location (phones only)** — the target button above **+** shows the
+  phone's own GPS position as a blue dot, with a circle for how far off it
+  could be. The map follows the dot until you move the map; tap the button to
+  catch up again, or the **×** to stop. Indoors it's a "which part of campus"
+  guide, not room-level, and it can't tell which floor you're on. The position
+  stays on the phone: the site never stores or sends it.
 - **QR code** — a "scan to open on your phone" code in the bottom-right of
   the map (kiosk/desktop view only) encodes the page's own URL, so a student
   standing at the display can pull up the same live map on their phone. If
@@ -72,6 +78,7 @@ Then visit `http://localhost:8765/`. (On Windows the command is usually
 index.html          Page markup only
 css/styles.css       All styling
 js/floors-data.js    Room directory + legend data + marker coordinates (edit this to change room listings)
+js/geo-data.js       Points that match GPS positions to the map image (data from OpenStreetMap)
 js/app.js            Map viewer logic (pan/zoom/floor-switching/legend rendering/QR code)
 js/vendor/qrcode.js  Vendored third-party QR code generator (MIT licensed, unmodified). Not our code -- don't hand-edit it.
 assets/              Web-sized map images actually used by the page (floor1.jpg, floor2.jpg)
@@ -94,7 +101,8 @@ a new/better map:
    values in `js/floors-data.js` were measured by hand against the current
    images. If the new map has a different crop or layout, those marker dots
    will drift off target and need re-measuring. See `AGENTS.md` for the
-   measuring process.
+   measuring process. The live location dot relies on similar points in
+   `js/geo-data.js`, which would need the same treatment.
 
 ## Editing the room directory
 
@@ -191,6 +199,9 @@ least one iPhone (Safari) and one Android phone (Chrome) and confirm:
       should put the keyboard away.
 - [ ] Rotating the phone while zoomed in keeps your place.
 - [ ] Scanning each kiosk's QR code shows "You Are Here" at that kiosk.
+- [ ] On campus, the target button asks for permission and shows the blue dot.
+      Walk between a few known spots, outside and inside, and check that the
+      circle covers where you really are. Saying no shows a clear message.
 - [ ] Scanning the kiosk's QR code opens the map on cellular data, not just
       campus Wi-Fi.
 

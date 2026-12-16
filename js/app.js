@@ -17,7 +17,7 @@
 
   // Buttons and cards float inside #stage, so their events bubble to the map's
   // own handlers. Those handlers use this to ignore anything not aimed at the map.
-  const isMapChrome = (target) => !!target.closest('button, #qr-widget, #room-card');
+  const isMapChrome = (target) => !!target.closest('button, #qr-widget, #room-card, #locate-status');
 
   function updateScaleLimits() {
     minScale = Math.min(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight);
@@ -50,6 +50,7 @@
     if (h <= sh) { panY = (sh - h) / 2; } else { panY = clamp(panY, sh - h - overscrollY, overscrollY); }
     viewport.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
     updateYouAreHereMarker();
+    updateLocationDot();
     positionPing();
   }
 
@@ -99,6 +100,9 @@
       html += `</div></div>`;
     });
 
+    // Credit required by OpenStreetMap's license for the points in geo-data.js.
+    html += '<div class="map-credit">Location data © OpenStreetMap contributors</div>';
+
     legendScroll.innerHTML = html;
   }
 
@@ -146,6 +150,7 @@
     clearPing();
     hideRoomCard();
     yahMarker.classList.add('hidden');
+    updateLocationDot(); // hides it until the new floor's image is ready
     document.querySelectorAll('.floor-btn').forEach((btn) => {
       const active = parseInt(btn.dataset.floor, 10) === n;
       btn.classList.toggle('active', active);
@@ -163,6 +168,7 @@
       if (afterLoad) { afterLoad(); }
       else if (prevState) { restoreViewState(prevState); }
       else { fitToStage(); }
+      if (followingDot && myLocation) { centerOnMyLocation(); }
     };
     img.src = FLOORS[n].image;
   }
@@ -230,6 +236,7 @@
   // Switches floor first (if needed) then runs `doFocus` once the new
   // image has loaded; runs immediately if already on the right floor.
   function runOnFloor(floor, doFocus) {
+    stopFollowing();
     if (floor !== currentFloor || !mapReady) {
       loadFloor(floor, doFocus);
     } else {
@@ -512,6 +519,8 @@
     // marker's own size never goes through a CSS scale transform -- that's
     // what was making the label blurry when zoomed in. Only its position
     // needs recomputing as the map pans/zooms.
+    // Next to the live dot, a scanned kiosk's pin is only where they started.
+    document.getElementById('yah-label').textContent = locateWatchId !== null && pinFromLink() ? 'You scanned here' : 'You Are Here';
     yahMarker.style.left = (panX + youAreHere.fx * iw * scale) + 'px';
     yahMarker.style.top = (panY + youAreHere.fy * ih * scale) + 'px';
     yahMarker.classList.remove('hidden');
@@ -553,6 +562,196 @@
     const clearBtn = document.getElementById('yah-clear-btn');
     if (clearBtn) clearBtn.addEventListener('click', clearYouAreHere);
   }
+
+  // --- Live location (phone layout only) ---
+  // Shows the phone's own GPS position as a blue dot. Indoors GPS is often off
+  // by 20-50 m and can't tell floors apart, so the dot always comes with a
+  // circle for the phone's own accuracy estimate, and the same spot is shown on
+  // whichever floor is open. The position is never stored or sent anywhere.
+  const locateBtn = document.getElementById('locate-btn');
+  const locateStatus = document.getElementById('locate-status');
+  const locateStatusText = document.getElementById('locate-status-text');
+  const locationDot = document.getElementById('location-dot');
+  const locationAccuracy = document.getElementById('location-accuracy');
+
+  const METERS_PER_DEGREE = 111195;
+  const GEO_BLEND_M = 5;            // smooths the map between matching points
+  const CAMPUS_MARGIN_M = 100;      // farther than this from every point = off campus
+  const MAX_ACCURACY_M = 150;       // vaguer than this covers most of campus, so don't show a dot
+  const ROUGH_ACCURACY_M = 25;      // vaguer than this gets a "rough" warning
+  const FIX_STALE_MS = 20000;
+  const LOCATE_ZOOM = 2.5;
+
+  let locateWatchId = null;
+  let myLocation = null;            // { fx, fy, rx, accuracy, time } or null
+  // While following, the map stays centered on the dot as it moves. Moving the
+  // map by hand or picking a room ends that; tapping the button resumes it.
+  let followingDot = false;
+  let zoomToDot = false;            // zoom in too, the next time the map centers on the dot
+
+  // GEO_POINTS as meters east/north of the first point.
+  const geoOrigin = { lat: GEO_POINTS[0][0], lon: GEO_POINTS[0][1] };
+  const metersPerLonDegree = METERS_PER_DEGREE * Math.cos(geoOrigin.lat * Math.PI / 180);
+  const toMeters = (lat, lon) => ({
+    e: (lon - geoOrigin.lon) * metersPerLonDegree,
+    n: (lat - geoOrigin.lat) * METERS_PER_DEGREE
+  });
+  const geoPoints = GEO_POINTS.map(([lat, lon, fx, fy]) => ({ ...toMeters(lat, lon), fx, fy }));
+
+  // Meters -> map fractions. The artwork isn't to scale, so one stretch and
+  // rotation can't fit all of it. Instead this fits one (least squares) for
+  // each position asked about, with nearby matching points counting the most.
+  function projectToMap(e, n) {
+    let w = 0, me = 0, mn = 0, mx = 0, my = 0;
+    const pts = geoPoints.map((p) => {
+      const k = 1 / ((p.e - e) ** 2 + (p.n - n) ** 2 + GEO_BLEND_M ** 2);
+      w += k; me += k * p.e; mn += k * p.n; mx += k * p.fx; my += k * p.fy;
+      return { k, p };
+    });
+    me /= w; mn /= w; mx /= w; my /= w;
+    let ee = 0, en = 0, nn = 0, xe = 0, xn = 0, ye = 0, yn = 0;
+    pts.forEach(({ k, p }) => {
+      const de = p.e - me, dn = p.n - mn, dx = p.fx - mx, dy = p.fy - my;
+      ee += k * de * de; en += k * de * dn; nn += k * dn * dn;
+      xe += k * dx * de; xn += k * dx * dn; ye += k * dy * de; yn += k * dy * dn;
+    });
+    const det = ee * nn - en * en, de = e - me, dn = n - mn;
+    return {
+      fx: mx + ((xe * nn - xn * en) * de + (xn * ee - xe * en) * dn) / det,
+      fy: my + ((ye * nn - yn * en) * de + (yn * ee - ye * en) * dn) / det
+    };
+  }
+
+  // Returns the spot on the map plus the accuracy circle's radius as a fraction
+  // of the map's width, or null when the position isn't on campus.
+  function locateOnMap(lat, lon, accuracy) {
+    const { e, n } = toMeters(lat, lon);
+    const nearest = Math.min(...geoPoints.map((p) => Math.hypot(p.e - e, p.n - n)));
+    const { fx, fy } = projectToMap(e, n);
+    if (nearest > CAMPUS_MARGIN_M || fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+    // The map's scale varies, so measure it over the circle itself.
+    const aspect = img.naturalHeight / img.naturalWidth || 3300 / 2550;
+    const reach = [[accuracy, 0], [-accuracy, 0], [0, accuracy], [0, -accuracy]].map(([de, dn]) => {
+      const q = projectToMap(e + de, n + dn);
+      return Math.hypot(q.fx - fx, (q.fy - fy) * aspect);
+    });
+    return { fx, fy, rx: reach.reduce((a, b) => a + b, 0) / reach.length };
+  }
+
+  function updateLocationDot() {
+    const show = !!myLocation && mapReady;
+    locationDot.classList.toggle('hidden', !show);
+    locationAccuracy.classList.toggle('hidden', !show);
+    if (!show) return;
+    const x = (panX + myLocation.fx * img.naturalWidth * scale) + 'px';
+    const y = (panY + myLocation.fy * img.naturalHeight * scale) + 'px';
+    locationDot.style.left = x;
+    locationDot.style.top = y;
+    locationAccuracy.style.left = x;
+    locationAccuracy.style.top = y;
+    locationAccuracy.style.width = locationAccuracy.style.height = (2 * myLocation.rx * img.naturalWidth * scale) + 'px';
+  }
+
+  function centerOnMyLocation() {
+    if (!mapReady) return; // loadFloor() does it once the image is in
+    updateScaleLimits();
+    if (zoomToDot) { scale = clamp(Math.max(scale, minScale * LOCATE_ZOOM), minScale, maxScale); }
+    zoomToDot = false;
+    panX = stage.clientWidth / 2 - myLocation.fx * img.naturalWidth * scale;
+    panY = stage.clientHeight / 2 - myLocation.fy * img.naturalHeight * scale;
+    applyTransform();
+  }
+
+  function setLocateStatus(text) {
+    // Only on a real change, so screen readers don't repeat it on every fix.
+    if (locateStatusText.textContent !== text) { locateStatusText.textContent = text; }
+    locateStatus.classList.toggle('hidden', !text);
+  }
+
+  function clearMyLocation() {
+    myLocation = null;
+    updateLocationDot();
+  }
+
+  function onLocationFix({ coords }) {
+    if (locateWatchId === null) return; // a late fix after stopping
+    const { latitude, longitude, accuracy } = coords;
+    const now = Date.now();
+    // Indoors, phones mix in occasional wild guesses. Keep a recent good fix
+    // over a much vaguer one.
+    if (myLocation && accuracy > myLocation.accuracy * 2 && accuracy > ROUGH_ACCURACY_M &&
+        now - myLocation.time < FIX_STALE_MS) return;
+
+    if (accuracy > MAX_ACCURACY_M) {
+      clearMyLocation();
+      setLocateStatus('Your phone only has a vague location. Try near a window or outside, and check that precise location is on.');
+      return;
+    }
+    const spot = locateOnMap(latitude, longitude, accuracy);
+    if (!spot) {
+      clearMyLocation();
+      setLocateStatus("You don't seem to be on campus, so your location isn't on this map.");
+      return;
+    }
+    myLocation = { ...spot, accuracy, time: now };
+    const feet = Math.max(10, Math.round(accuracy * 3.281 / 10) * 10);
+    setLocateStatus(accuracy > ROUGH_ACCURACY_M
+      ? `Rough location, within about ${feet} ft. Choose your floor above.`
+      : `Within about ${feet} ft. Choose your floor above.`);
+    if (followingDot) { centerOnMyLocation(); } else { updateLocationDot(); }
+  }
+
+  function onLocationError(err) {
+    if (locateWatchId === null) return;
+    if (err.code === err.PERMISSION_DENIED) {
+      stopLocating();
+      setLocateStatus("Location is turned off for this site. Allow it in your browser's settings, then try again.");
+      return;
+    }
+    // The watch keeps trying by itself; just don't leave an old dot up.
+    if (myLocation && Date.now() - myLocation.time < FIX_STALE_MS) return;
+    clearMyLocation();
+    setLocateStatus("Can't find your location yet. Still trying. It works best near a window or outside.");
+  }
+
+  function followDot() {
+    followingDot = zoomToDot = true;
+    if (myLocation) { centerOnMyLocation(); }
+  }
+
+  function stopFollowing() { followingDot = false; }
+
+  function startLocating() {
+    followDot();
+    hint.classList.add('hidden');
+    setLocateStatus('Finding your location…');
+    locateBtn.classList.add('on');
+    locateBtn.setAttribute('aria-pressed', 'true');
+    locateWatchId = navigator.geolocation.watchPosition(onLocationFix, onLocationError,
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    updateYouAreHereMarker();
+  }
+
+  function stopLocating() {
+    if (locateWatchId !== null) { navigator.geolocation.clearWatch(locateWatchId); }
+    locateWatchId = null;
+    stopFollowing();
+    clearMyLocation();
+    setLocateStatus('');
+    locateBtn.classList.remove('on');
+    locateBtn.setAttribute('aria-pressed', 'false');
+    updateYouAreHereMarker();
+  }
+
+  // First tap starts; later taps bring the dot back to the middle. The status
+  // message's X stops it.
+  locateBtn.addEventListener('click', () => {
+    if (locateWatchId === null) { startLocating(); } else { followDot(); }
+  });
+  document.getElementById('locate-stop').addEventListener('click', stopLocating);
+
+  // Browsers only give out locations on secure (https) pages.
+  if (navigator.geolocation && window.isSecureContext) { locateBtn.classList.remove('hidden'); }
 
   // --- Tap a number on the map -> jump to and highlight it in the legend ---
   // The numbers are baked into the map image (not real DOM hotspots), so we
@@ -643,6 +842,7 @@
   });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
+    stopFollowing();
     panX += e.clientX - lastX; panY += e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
     applyTransform();
@@ -652,6 +852,7 @@
   // --- Wheel zoom ---
   stage.addEventListener('wheel', (e) => {
     e.preventDefault();
+    stopFollowing();
     const rect = stage.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
     const delta = -e.deltaY * 0.0015;
@@ -703,6 +904,7 @@
     if (tapStart && Math.hypot(e.touches[0].clientX - tapStart.x, e.touches[0].clientY - tapStart.y) > TAP_MAX_MOVE_PX) {
       tapStart = null;
     }
+    if (!tapStart) { stopFollowing(); }
     if (touchState.mode === 'pan' && e.touches.length === 1) {
       const dx = e.touches[0].clientX - touchState.x;
       const dy = e.touches[0].clientY - touchState.y;
@@ -733,6 +935,7 @@
       ignoreClicksUntil = now + 400;
       hideRoomCard();
       clearPing();
+      stopFollowing();
       fitToStage();
     } else {
       lastTap = tap;
@@ -748,7 +951,7 @@
   document.getElementById('zoom-out').addEventListener('click', () => {
     setZoom(scale / 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
   });
-  document.getElementById('zoom-reset').addEventListener('click', fitToStage);
+  document.getElementById('zoom-reset').addEventListener('click', () => { stopFollowing(); fitToStage(); });
 
   // --- Sidebar collapse ---
   const sidebar = document.getElementById('sidebar');
@@ -785,7 +988,7 @@
     if (isMobileLayout() === wasMobileLayout) return;
     wasMobileLayout = !wasMobileLayout;
     setSidebarCollapsed(wasMobileLayout);
-    if (wasMobileLayout) { setAutocycle(false); } else { hideRoomCard(); }
+    if (wasMobileLayout) { setAutocycle(false); } else { hideRoomCard(); stopLocating(); }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && isMobileLayout()) { setSidebarCollapsed(true); }
